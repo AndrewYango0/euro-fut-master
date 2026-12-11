@@ -229,6 +229,7 @@ export interface MonthlyDataset {
 
 export interface DatasetIndex {
   latestMonth: string;
+  matchHubGeneratedAt?: string | null;
   availableMonths: {
     month: string;
     label: string;

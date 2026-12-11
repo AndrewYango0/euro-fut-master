@@ -67,4 +67,4 @@ pnpm run generate:backfill
 
 ### 3. 一键部署至 Vercel 或 GitHub Pages
 - **构建纯静态产物**：`pnpm run build`（产物位于 `dist/`，采用相对路径 `./`，兼容任意子路径托管）。
-- **每周 + 每月自动定时更新**：推送至 GitHub 后，[`.github/workflows/monthly-cards.yml`](.github/workflows/monthly-cards.yml) 会在**每周一与每周五早晨 09:00（北京时间）**自动抓取最新伤病、累积红黄牌停赛及队内矛盾消息更新角色卡，并在**每月 1 日**自动生成新月刊快照发布上线。
+- **多级定时同步 + 免重部署热更新**：推送至 GitHub 后，[`.github/workflows/monthly-cards.yml`](.github/workflows/monthly-cards.yml) 按日（08:00/18:00 + 周末 21:00）、按周（周二/周六 08:30）及按月（每月 1 日 09:00）自动采集最新数据并推送至独立的 `data-live` 数据分支；前端默认直连 `data-live` 实时拉取最新 JSON 快照（网络异常时自动回退至本地 `./data/` 静态兜底），定时任务执行时无需重新构建或重新部署前端项目。

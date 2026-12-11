@@ -1633,11 +1633,25 @@ def generate_months(
         )
 
     avail_months.sort(key=lambda x: x["month"], reverse=True)
-    index_payload = {
+    idx_file = OUTPUT_DIR / "index.json"
+    existing_hub_ts: str | None = None
+    if idx_file.exists():
+        try:
+            existing_hub_ts = json.loads(idx_file.read_text(encoding="utf-8")).get("matchHubGeneratedAt")
+        except Exception:
+            pass
+    if not existing_hub_ts and (OUTPUT_DIR / "match_hub.json").exists():
+        try:
+            existing_hub_ts = json.loads((OUTPUT_DIR / "match_hub.json").read_text(encoding="utf-8")).get("generatedAt")
+        except Exception:
+            pass
+
+    index_payload: dict[str, Any] = {
         "latestMonth": avail_months[0]["month"] if avail_months else months[-1],
+        "matchHubGeneratedAt": existing_hub_ts,
         "availableMonths": avail_months,
     }
-    (OUTPUT_DIR / "index.json").write_text(json.dumps(index_payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    idx_file.write_text(json.dumps(index_payload, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"\n[DONE] Updated {OUTPUT_DIR / 'index.json'} ({len(avail_months)} monthly editions available).")
 
 

@@ -45,6 +45,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Overlay latest snapshots from data-live branch (if available)
+        run: |
+          if git ls-remote --exit-code --heads origin data-live >/dev/null 2>&1; then
+            echo "Syncing latest public/data snapshots from origin/data-live..."
+            git fetch --depth=1 origin data-live
+            rm -rf public/data
+            git checkout FETCH_HEAD -- public/data
+          else
+            echo "Branch origin/data-live does not exist yet; using baseline public/data from main."
+          fi
+
       - name: Set up Python
         if: github.event_name != 'push'
         uses: actions/setup-python@v5
@@ -104,38 +115,71 @@ jobs:
             python pipeline/generate_match_hub.py --refresh
           fi
 
-      - name: Commit & push updated JSON snapshots
-        if: github.event_name != 'push'
+      - name: Publish JSON snapshots to standalone data-live branch (zero frontend redeploy)
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/data/
-          if ! git diff --cached --quiet; then
-            git commit -m "chore(data): auto-sync football data ($(date -u +'%Y-%m-%d %H:%M UTC'))"
-            git pull --rebase origin main
-            git push origin main
+          BRANCH_EXISTS=0
+          if git ls-remote --exit-code --heads origin data-live >/dev/null 2>&1; then
+            BRANCH_EXISTS=1
           fi
 
+          # On code push to main, only bootstrap data-live if it does not exist yet
+          if [ "${{ github.event_name }}" = "push" ] && [ "$BRANCH_EXISTS" = "1" ]; then
+            echo "origin/data-live already exists; skipping snapshot push on code-only deploy."
+            exit 0
+          fi
+
+          WORKTREE_DIR="$(mktemp -d)"
+          if [ "$BRANCH_EXISTS" = "1" ]; then
+            git fetch --depth=1 origin data-live
+            git worktree add --detach "$WORKTREE_DIR" FETCH_HEAD
+          else
+            git worktree add --detach "$WORKTREE_DIR"
+            git -C "$WORKTREE_DIR" checkout --orphan data-live
+            git -C "$WORKTREE_DIR" rm -rf . >/dev/null 2>&1 || true
+          fi
+
+          rm -rf "$WORKTREE_DIR/public/data"
+          mkdir -p "$WORKTREE_DIR/public"
+          cp -a public/data "$WORKTREE_DIR/public/data"
+          printf '{\n  "git": {\n    "deploymentEnabled": false\n  }\n}\n' > "$WORKTREE_DIR/vercel.json"
+
+          git -C "$WORKTREE_DIR" add -A public/data vercel.json
+          if ! git -C "$WORKTREE_DIR" diff --cached --quiet; then
+            git -C "$WORKTREE_DIR" config user.name "github-actions[bot]"
+            git -C "$WORKTREE_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git -C "$WORKTREE_DIR" commit -m "chore(data): auto-sync football data ($(date -u +'%Y-%m-%d %H:%M UTC')) [skip ci]"
+            git -C "$WORKTREE_DIR" push origin HEAD:refs/heads/data-live
+            echo "Published latest snapshots to origin/data-live."
+          else
+            echo "No snapshot changes detected; skipping push to data-live."
+          fi
+          git worktree remove --force "$WORKTREE_DIR" || rm -rf "$WORKTREE_DIR"
+
       - name: Set up pnpm & Node.js
+        if: github.event_name == 'push'
         uses: pnpm/action-setup@v4
         with:
           version: 10
-      - uses: actions/setup-node@v4
+      - if: github.event_name == 'push'
+        uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: 'pnpm'
 
       - name: Install dependencies & build static site
+        if: github.event_name == 'push'
         run: |
           pnpm install --frozen-lockfile || pnpm install
           pnpm run build
 
       - name: Upload GitHub Pages artifact
+        if: github.event_name == 'push'
         uses: actions/upload-pages-artifact@v3
         with:
           path: ./dist
 
   deploy-pages:
+    if: github.event_name == 'push'
     needs: update-and-build
     runs-on: ubuntu-latest
     environment:

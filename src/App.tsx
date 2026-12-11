@@ -42,11 +42,17 @@ import {
   MonthlyDataset,
 } from './types/football';
 import { useCloudSync } from './utils/cloudSync';
+import {
+  DataSourceMode,
+  loadBootstrapDatasets,
+  loadMonthlyDatasetWithFallback,
+} from './utils/dataLoader';
 import { fetchLiveEspnUpdatesForDates } from './utils/liveScoreService';
 import { ActiveTab, useUserPreferences } from './utils/userPreferences';
 
 export const App: React.FC = () => {
   const [indexData, setIndexData] = useState<DatasetIndex | null>(null);
+  const [dataSource, setDataSource] = useState<DataSourceMode>('local');
   const [datasetCache, setDatasetCache] = useState<Record<string, MonthlyDataset>>({});
   const [matchHub, setMatchHub] = useState<MatchHubDataset | null>(null);
   const [livePatches, setLivePatches] = useState<Map<string, Partial<MatchItem>>>(
@@ -142,24 +148,18 @@ export const App: React.FC = () => {
     [prefs.favoriteCardIds]
   );
 
-  // Load dataset index & match_hub.json on mount
+  // Load dataset index & match_hub.json on mount (remote data-live branch first -> ./data/ fallback)
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
         setLoading(true);
-        const [idxRes, hubRes] = await Promise.all([
-          fetch('./data/index.json'),
-          fetch('./data/match_hub.json').catch(() => null),
-        ]);
-        if (!idxRes.ok) throw new Error(`无法加载月度索引 (HTTP ${idxRes.status})`);
-        const idx: DatasetIndex = await idxRes.json();
+        const { index, matchHub: hubJson, source } = await loadBootstrapDatasets();
         if (cancelled) return;
-        setIndexData(idx);
-
-        if (hubRes && hubRes.ok) {
-          const hubJson: MatchHubDataset = await hubRes.json();
-          if (!cancelled) setMatchHub(hubJson);
+        setDataSource(source);
+        setIndexData(index);
+        if (hubJson) {
+          setMatchHub(hubJson);
         }
       } catch (err) {
         if (!cancelled) {
@@ -184,15 +184,17 @@ export const App: React.FC = () => {
     (async () => {
       try {
         setLoading(true);
-        const res = await fetch(`./data/months/${effectiveMonth}.json`);
-        if (!res.ok) throw new Error(`无法加载 ${effectiveMonth} 月刊数据`);
-        const ds: MonthlyDataset = await res.json();
+        const { dataset: ds } = await loadMonthlyDatasetWithFallback(
+          effectiveMonth,
+          indexData,
+          dataSource
+        );
         if (cancelled) return;
         setDatasetCache((prev) => ({ ...prev, [effectiveMonth]: ds }));
         setError(null);
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : '月刊数据读取失败');
+          setError(err instanceof Error ? err.message : `无法加载 ${effectiveMonth} 月刊数据`);
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -201,7 +203,7 @@ export const App: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [effectiveMonth, datasetCache]);
+  }, [effectiveMonth, datasetCache, indexData, dataSource]);
 
   const currentDataset = effectiveMonth ? datasetCache[effectiveMonth] : null;
 
@@ -871,6 +873,21 @@ export const App: React.FC = () => {
             </div>
 
             <div className="space-y-3 text-xs text-slate-300 leading-relaxed">
+              <div className="flex items-center justify-between rounded-xl bg-slate-900/90 border border-slate-800 px-3 py-2">
+                <span className="text-slate-400">当前静态快照通道</span>
+                <span
+                  className={
+                    dataSource === 'remote'
+                      ? 'font-bold text-emerald-400'
+                      : 'font-bold text-amber-300'
+                  }
+                >
+                  {dataSource === 'remote'
+                    ? 'GitHub data-live 分支实时直连（免重部署）'
+                    : '本地静态快照兜底 (./data/)'}
+                </span>
+              </div>
+
               <p>
                 本项目内置双引擎数据管线，自动融合{' '}
                 <strong className="text-amber-300">EA Sports FC 官方评分底盘</strong>、

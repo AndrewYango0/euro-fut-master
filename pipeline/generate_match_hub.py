@@ -1511,6 +1511,20 @@ def build_match_hub(refresh: bool = False) -> None:
     out_file = OUTPUT_DIR / "match_hub.json"
     out_file.parent.mkdir(parents=True, exist_ok=True)
     out_file.write_text(json.dumps(hub_payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+    # Stamp matchHubGeneratedAt into index.json so remote clients immediately bust cached match_hub.json
+    idx_file = OUTPUT_DIR / "index.json"
+    if idx_file.exists():
+        try:
+            idx_payload = json.loads(idx_file.read_text(encoding="utf-8"))
+            if isinstance(idx_payload, dict):
+                idx_payload["matchHubGeneratedAt"] = hub_payload["generatedAt"]
+                idx_file.write_text(
+                    json.dumps(idx_payload, ensure_ascii=False, indent=2),
+                    encoding="utf-8",
+                )
+        except Exception as err:
+            print(f"[MatchHub] Warning updating index.json matchHubGeneratedAt: {err}")
     size_kb = out_file.stat().st_size / 1024.0
     print(
         f"[MatchHub] Wrote {out_file} ({size_kb:.1f} KB) | "
