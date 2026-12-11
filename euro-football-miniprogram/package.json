@@ -1,0 +1,11 @@
+{
+  "name": "euro-football-miniprogram",
+  "version": "1.0.0",
+  "private": true,
+  "description": "绿茵战术图鉴 · 五大联赛球员六维能力图鉴、战术板与赛程积分小程序（微信云开发合规版）",
+  "scripts": {
+    "sync:data": "python scripts/build_cloud_data.py",
+    "audit:compliance": "python scripts/audit_compliance.py",
+    "verify": "python scripts/build_cloud_data.py && python scripts/audit_compliance.py && node scripts/verify_miniprogram.mjs"
+  }
+}

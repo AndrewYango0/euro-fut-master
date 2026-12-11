@@ -1,0 +1,233 @@
+.ac-wrap {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.ac-card {
+  position: relative;
+  border-radius: 24rpx 24rpx 18rpx 18rpx;
+  padding: 18rpx 18rpx 16rpx;
+  box-shadow: 0 10rpx 26rpx rgba(2, 6, 23, 0.5);
+  overflow: hidden;
+}
+
+.ac-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8rpx;
+  min-height: 34rpx;
+}
+
+.ac-rarity-tag {
+  font-size: 18rpx;
+  font-weight: 900;
+  letter-spacing: 1.5rpx;
+  padding: 2rpx 10rpx;
+  border-radius: 8rpx;
+  background: rgba(0, 0, 0, 0.28);
+  color: #ffffff;
+}
+
+.ac-light .ac-rarity-tag {
+  background: rgba(28, 10, 0, 0.72);
+  color: #fef3c7;
+}
+
+.ac-delta-pill {
+  font-size: 19rpx;
+  font-weight: 800;
+  padding: 2rpx 10rpx;
+  border-radius: 8rpx;
+}
+
+.ac-delta-up {
+  background: rgba(6, 95, 70, 0.85);
+  color: #6ee7b7;
+}
+
+.ac-delta-down {
+  background: rgba(136, 19, 55, 0.85);
+  color: #fda4af;
+}
+
+.ac-status-pill {
+  font-size: 18rpx;
+  font-weight: 800;
+  padding: 2rpx 10rpx;
+  border-radius: 8rpx;
+}
+
+.ac-status-danger {
+  background: #be123c;
+  color: #fff1f2;
+}
+
+.ac-status-warn {
+  background: #b45309;
+  color: #fef3c7;
+}
+
+.ac-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4rpx 2rpx 10rpx;
+}
+
+.ac-rating-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.ac-ovr {
+  font-size: 56rpx;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.ac-pos {
+  font-size: 22rpx;
+  font-weight: 800;
+  margin-top: 4rpx;
+  opacity: 0.92;
+}
+
+.ac-nation {
+  font-size: 19rpx;
+  opacity: 0.78;
+  margin-top: 2rpx;
+  max-width: 120rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ac-emblem-col {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ac-jersey-circle {
+  width: 112rpx;
+  height: 112rpx;
+  border-radius: 28rpx 28rpx 42rpx 42rpx;
+  border: 3rpx solid rgba(255, 255, 255, 0.55);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8rpx 18rpx rgba(0, 0, 0, 0.36);
+  color: #ffffff;
+}
+
+.ac-jersey-num {
+  font-size: 32rpx;
+  font-weight: 900;
+  line-height: 1.1;
+  text-shadow: 0 2rpx 6rpx rgba(0, 0, 0, 0.5);
+}
+
+.ac-club-mini {
+  font-size: 18rpx;
+  font-weight: 700;
+  margin-top: 4rpx;
+  padding: 1rpx 8rpx;
+  border-radius: 6rpx;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.ac-nameplate {
+  border-top: 1rpx solid rgba(255, 255, 255, 0.22);
+  border-bottom: 1rpx solid rgba(255, 255, 255, 0.22);
+  padding: 8rpx 0;
+  margin-bottom: 10rpx;
+  text-align: center;
+}
+
+.ac-light .ac-nameplate {
+  border-color: rgba(28, 10, 0, 0.18);
+}
+
+.ac-name-main {
+  display: block;
+  font-size: 27rpx;
+  font-weight: 900;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ac-name-sub {
+  display: block;
+  font-size: 19rpx;
+  opacity: 0.8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ac-attrs-grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  row-gap: 6rpx;
+}
+
+.ac-attr-cell {
+  width: 48%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2rpx 6rpx;
+  border-radius: 6rpx;
+  background: rgba(0, 0, 0, 0.12);
+}
+
+.ac-light .ac-attr-cell {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.ac-attr-label {
+  font-size: 19rpx;
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+.ac-attr-val {
+  font-size: 23rpx;
+  font-weight: 900;
+}
+
+.ac-actions {
+  display: flex;
+  gap: 10rpx;
+  margin-top: 10rpx;
+}
+
+.ac-act-btn {
+  flex: 1;
+  text-align: center;
+  padding: 8rpx 0;
+  border-radius: 12rpx;
+  font-size: 21rpx;
+  font-weight: 700;
+  color: #94a3b8;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1rpx solid rgba(148, 163, 184, 0.18);
+}
+
+.ac-act-fav-on {
+  color: #fbbf24;
+  border-color: rgba(251, 191, 36, 0.45);
+  background: rgba(245, 158, 11, 0.14);
+}
+
+.ac-act-pk-on {
+  color: #34d399;
+  border-color: rgba(52, 211, 153, 0.45);
+  background: rgba(16, 185, 129, 0.14);
+}

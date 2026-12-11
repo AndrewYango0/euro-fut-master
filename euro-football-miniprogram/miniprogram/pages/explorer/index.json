@@ -1,0 +1,7 @@
+{
+  "navigationBarTitleText": "绿茵战术图鉴 · 球探卡库",
+  "enablePullDownRefresh": true,
+  "usingComponents": {
+    "ability-card": "/components/ability-card/index"
+  }
+}

@@ -1,0 +1,239 @@
+page {
+  background-color: #070c16;
+  color: #e2e8f0;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", sans-serif;
+  font-size: 26rpx;
+  line-height: 1.5;
+  box-sizing: border-box;
+}
+
+view, text, scroll-view, input, button {
+  box-sizing: border-box;
+}
+
+.page-shell {
+  min-height: 100vh;
+  padding: 20rpx 24rpx 48rpx;
+  background: radial-gradient(circle at 50% 0%, #10203b 0%, #070c16 48%);
+}
+
+/* 顶部信息横幅与面板 */
+.glass-panel {
+  background: rgba(15, 23, 42, 0.86);
+  border: 1rpx solid rgba(148, 163, 184, 0.16);
+  border-radius: 24rpx;
+  padding: 24rpx;
+  margin-bottom: 20rpx;
+  box-shadow: 0 12rpx 32rpx rgba(2, 6, 23, 0.45);
+}
+
+.section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 18rpx;
+}
+
+.section-title {
+  font-size: 30rpx;
+  font-weight: 800;
+  color: #f8fafc;
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.section-accent-dot {
+  width: 10rpx;
+  height: 28rpx;
+  border-radius: 6rpx;
+  background: linear-gradient(180deg, #fbbf24 0%, #f59e0b 100%);
+}
+
+.section-subtitle {
+  font-size: 22rpx;
+  color: #94a3b8;
+}
+
+/* 横向胶囊导航 */
+.pill-scroll {
+  white-space: nowrap;
+  width: 100%;
+  margin-bottom: 16rpx;
+}
+
+.pill-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 14rpx;
+  padding: 4rpx 2rpx;
+}
+
+.pill-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12rpx 24rpx;
+  border-radius: 999rpx;
+  font-size: 24rpx;
+  font-weight: 600;
+  color: #94a3b8;
+  background: rgba(30, 41, 59, 0.72);
+  border: 1rpx solid rgba(148, 163, 184, 0.16);
+}
+
+.pill-item-active {
+  color: #090d16;
+  background: linear-gradient(135deg, #fcd34d 0%, #f59e0b 100%);
+  border-color: #fbbf24;
+  font-weight: 800;
+}
+
+.pill-item-emerald {
+  color: #ecfdf5;
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  border-color: #34d399;
+  font-weight: 800;
+}
+
+/* 徽章与涨跌标签 */
+.tag-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4rpx 14rpx;
+  border-radius: 10rpx;
+  font-size: 20rpx;
+  font-weight: 700;
+}
+
+.tag-up {
+  background: rgba(16, 185, 129, 0.18);
+  color: #34d399;
+  border: 1rpx solid rgba(52, 211, 153, 0.35);
+}
+
+.tag-down {
+  background: rgba(244, 63, 94, 0.18);
+  color: #fb7185;
+  border: 1rpx solid rgba(251, 113, 133, 0.35);
+}
+
+.tag-neutral {
+  background: rgba(148, 163, 184, 0.15);
+  color: #cbd5e1;
+  border: 1rpx solid rgba(148, 163, 184, 0.25);
+}
+
+.tag-warn {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fbbf24;
+  border: 1rpx solid rgba(251, 191, 36, 0.35);
+}
+
+/* 云模式状态胶囊 */
+.cloud-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14rpx 20rpx;
+  border-radius: 16rpx;
+  margin-bottom: 18rpx;
+  font-size: 22rpx;
+}
+
+.cloud-banner-live {
+  background: rgba(16, 185, 129, 0.13);
+  border: 1rpx solid rgba(16, 185, 129, 0.32);
+  color: #6ee7b7;
+}
+
+.cloud-banner-preview {
+  background: rgba(56, 189, 248, 0.12);
+  border: 1rpx solid rgba(56, 189, 248, 0.28);
+  color: #7dd3fc;
+}
+
+/* 自绘俱乐部盾牌徽章 */
+.club-shield {
+  width: 56rpx;
+  height: 56rpx;
+  border-radius: 14rpx 14rpx 24rpx 24rpx;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20rpx;
+  font-weight: 900;
+  color: #ffffff;
+  border: 2rpx solid rgba(255, 255, 255, 0.38);
+  box-shadow: 0 4rpx 10rpx rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2rpx 4rpx rgba(0, 0, 0, 0.45);
+  flex-shrink: 0;
+}
+
+/* 8 档无品牌侵权原创卡面渐变体系 */
+.card-skin-potm {
+  background: linear-gradient(145deg, #3b0764 0%, #701a75 45%, #b45309 100%);
+  border: 2rpx solid #f0abfc;
+  color: #fef3c7;
+}
+
+.card-skin-totw {
+  background: linear-gradient(145deg, #090d16 0%, #1e293b 52%, #422006 100%);
+  border: 2rpx solid #facc15;
+  color: #fde68a;
+}
+
+.card-skin-gold_rare {
+  background: linear-gradient(145deg, #fef08a 0%, #f59e0b 52%, #b45309 100%);
+  border: 2rpx solid #fef9c3;
+  color: #291502;
+}
+
+.card-skin-gold_common {
+  background: linear-gradient(145deg, #fde68a 0%, #d97706 65%, #92400e 100%);
+  border: 2rpx solid #fde047;
+  color: #291502;
+}
+
+.card-skin-silver_rare {
+  background: linear-gradient(145deg, #f1f5f9 0%, #94a3b8 55%, #475569 100%);
+  border: 2rpx solid #f8fafc;
+  color: #0f172a;
+}
+
+.card-skin-bronze_rare {
+  background: linear-gradient(145deg, #fed7aa 0%, #c2410c 58%, #7c2d12 100%);
+  border: 2rpx solid #ffedd5;
+  color: #1c0a00;
+}
+
+.card-skin-coach_elite {
+  background: linear-gradient(145deg, #082f49 0%, #0369a1 52%, #1e1b4b 100%);
+  border: 2rpx solid #38bdf8;
+  color: #e0f2fe;
+}
+
+.card-skin-coach_pro {
+  background: linear-gradient(145deg, #1e293b 0%, #334155 58%, #0f172a 100%);
+  border: 2rpx solid #94a3b8;
+  color: #f1f5f9;
+}
+
+/* 空状态与合规页脚 */
+.empty-box {
+  padding: 72rpx 32rpx;
+  text-align: center;
+  color: #64748b;
+  font-size: 26rpx;
+}
+
+.compliance-note {
+  margin-top: 32rpx;
+  padding: 20rpx 24rpx;
+  border-radius: 16rpx;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1rpx solid rgba(148, 163, 184, 0.12);
+  color: #64748b;
+  font-size: 21rpx;
+  line-height: 1.6;
+}

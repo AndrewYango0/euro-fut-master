@@ -1,0 +1,195 @@
+<view class="page-shell">
+  <!-- 联赛与俱乐部选择器 -->
+  <view class="glass-panel club-picker-panel">
+    <scroll-view class="pill-scroll" scroll-x enable-flex>
+      <view class="pill-row">
+        <view
+          wx:for="{{leagues}}"
+          wx:key="id"
+          data-id="{{item.id}}"
+          bindtap="onSelectLeague"
+          class="pill-item {{activeLeague === item.id ? 'pill-item-active' : ''}}"
+        >
+          {{item.name}}
+        </view>
+      </view>
+    </scroll-view>
+
+    <scroll-view class="club-scroll" scroll-x enable-flex>
+      <view class="club-chip-row">
+        <view
+          wx:for="{{clubs}}"
+          wx:key="id"
+          data-id="{{item.id}}"
+          bindtap="onSelectClub"
+          class="club-chip {{selectedClubId === item.id ? 'club-chip-active' : ''}}"
+        >
+          <view class="club-mini-dot" style="background: {{item.primaryColor}};"></view>
+          <text class="club-chip-rank">#{{item.rank}}</text>
+          <text class="club-chip-name">{{item.nameZh}}</text>
+        </view>
+      </view>
+    </scroll-view>
+  </view>
+
+  <view wx:if="{{loading}}" class="empty-box">正在排布球队最佳战术阵型...</view>
+
+  <block wx:elif="{{currentClub}}">
+    <!-- 俱乐部战术抬头与三条线能力 -->
+    <view class="glass-panel club-header-card">
+      <view class="club-head-top">
+        <view class="club-head-left">
+          <view class="club-shield club-shield-lg" style="background: {{currentClub.primaryColor}};">
+            {{currentClub.badgeText}}
+          </view>
+          <view class="club-title-col">
+            <view class="club-name-row">
+              <text class="club-title">{{currentClub.nameZh}}</text>
+              <text class="tag-badge tag-neutral">{{currentClub.leagueName}} 第{{currentClub.rank}}名</text>
+            </view>
+            <text class="club-record" bindtap="onTapCoach">
+              主帅：{{currentClub.coachName || '主教练'}} · {{currentClub.wins}}胜{{currentClub.draws}}平{{currentClub.losses}}负 ({{currentClub.points}}分)
+            </text>
+          </view>
+        </view>
+
+        <view class="fav-club-btn {{isHomeFavorite ? 'fav-club-on' : ''}}" bindtap="onSetHomeClub">
+          {{isHomeFavorite ? '★ 主队' : '设为主队'}}
+        </view>
+      </view>
+
+      <view class="line-ratings">
+        <view class="line-pill">
+          <text class="line-label">首发均分</text>
+          <text class="line-val text-amber">{{avgStarterOvr}}</text>
+        </view>
+        <view class="line-pill">
+          <text class="line-label">锋线 ATT</text>
+          <text class="line-val">{{currentClub.attRating}}</text>
+        </view>
+        <view class="line-pill">
+          <text class="line-label">中场 MID</text>
+          <text class="line-val">{{currentClub.midRating}}</text>
+        </view>
+        <view class="line-pill">
+          <text class="line-label">后防 DEF</text>
+          <text class="line-val">{{currentClub.defRating}}</text>
+        </view>
+      </view>
+
+      <!-- 10 套阵型实时演练切换 -->
+      <scroll-view class="pill-scroll fmt-scroll" scroll-x enable-flex>
+        <view class="pill-row">
+          <view
+            wx:for="{{formations}}"
+            wx:key="*this"
+            data-fmt="{{item}}"
+            bindtap="onSelectFormation"
+            class="pill-item {{activeFormation === item ? 'pill-item-emerald' : ''}}"
+          >
+            {{item}}
+          </view>
+        </view>
+      </scroll-view>
+    </view>
+
+    <view wx:if="{{partialSquadNotice}}" class="cloud-banner cloud-banner-preview">
+      <text>内置预览包默认完整收录各联赛榜首球队阵容，配置微信云存储后即可查看全部 96 队满编 11 人沙盘。</text>
+    </view>
+
+    <!-- 可视化绿茵战术球场 -->
+    <view class="pitch-container">
+      <view class="pitch-board">
+        <!-- 球场标线装饰 -->
+        <view class="pitch-outer-line">
+          <view class="pitch-penalty-top"></view>
+          <view class="pitch-goal-top"></view>
+          <view class="pitch-mid-line"></view>
+          <view class="pitch-center-circle"></view>
+          <view class="pitch-penalty-bottom"></view>
+          <view class="pitch-goal-bottom"></view>
+        </view>
+
+        <!-- 场上 11 人节点 -->
+        <view
+          wx:for="{{starters}}"
+          wx:key="idx"
+          data-idx="{{index}}"
+          bindtap="onTapStarter"
+          class="pitch-node {{selectedSlotIdx === index ? 'pitch-node-selected' : ''}}"
+          style="left: {{item.slot.x}}%; top: {{item.slot.y}}%;"
+        >
+          <view class="node-badge" style="background: {{item.player.clubColor || currentClub.primaryColor}};">
+            <text class="node-ovr">{{item.player.ovr}}</text>
+            <text wx:if="{{item.player.rosterStatus.yellowWarning}}" class="node-warn-dot"></text>
+          </view>
+          <text class="node-role">{{item.slot.role}}</text>
+          <view class="node-name-pill">{{item.shortLabel}}</view>
+        </view>
+      </view>
+
+      <!-- 交互换人提示栏 -->
+      <view class="pitch-toolbar">
+        <text wx:if="{{selectedSlotIdx >= 0}}" class="swap-hint">
+          已选 {{starters[selectedSlotIdx].slot.role}} ({{starters[selectedSlotIdx].shortLabel}})：点下方替补可换人
+        </text>
+        <text wx:else class="swap-hint">点击场上球员选中换人，双击直接查看球探报告</text>
+
+        <view class="toolbar-btns">
+          <view wx:if="{{selectedSlotIdx >= 0}}" class="mini-action-btn" bindtap="onInspectSelectedStarter">详情</view>
+          <view class="mini-action-btn" bindtap="onResetBestLineup">重置</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 替补席梯队 -->
+    <view class="glass-panel" wx:if="{{bench.length}}">
+      <view class="section-header">
+        <view class="section-title">
+          <view class="section-accent-dot"></view>
+          <text>替补待命梯队 ({{bench.length}})</text>
+        </view>
+        <text class="section-subtitle">{{selectedSlotIdx >= 0 ? '点击球员替换上场' : '点击查看详情'}}</text>
+      </view>
+
+      <view class="bench-grid">
+        <view
+          class="bench-chip {{selectedSlotIdx >= 0 ? 'bench-chip-swappable' : ''}}"
+          wx:for="{{bench}}"
+          wx:key="id"
+          data-idx="{{index}}"
+          bindtap="onTapBenchPlayer"
+        >
+          <text class="bench-ovr">{{item.ovr}}</text>
+          <view class="bench-meta">
+            <text class="bench-name">{{item.shortLabel}}</text>
+            <text class="bench-pos">{{item.position}}{{item.jersey ? ' · #' + item.jersey : ''}}</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 伤停缺阵名单 -->
+    <view class="glass-panel" wx:if="{{unavailable.length}}">
+      <view class="section-header">
+        <view class="section-title">
+          <view class="section-accent-dot"></view>
+          <text>本轮伤停缺阵 ({{unavailable.length}})</text>
+        </view>
+        <text class="section-subtitle">已自动移出推荐首发</text>
+      </view>
+
+      <view
+        class="unavail-row"
+        wx:for="{{unavailable}}"
+        wx:key="id"
+        data-id="{{item.id}}"
+        bindtap="onTapUnavailable"
+      >
+        <text class="tag-badge tag-down">{{item.rosterStatus.isSuspended ? '停赛' : '伤缺'}}</text>
+        <text class="unavail-name">{{item.shortLabel}} ({{item.position}} · {{item.ovr}})</text>
+        <text class="unavail-reason">{{item.rosterStatus.suspensionReason || item.rosterStatus.injuryType || '恢复中'}}</text>
+      </view>
+    </view>
+  </block>
+</view>

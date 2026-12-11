@@ -1,0 +1,6 @@
+node_modules/
+cloud-data/
+.DS_Store
+*.pyc
+__pycache__/
+project.private.config.json

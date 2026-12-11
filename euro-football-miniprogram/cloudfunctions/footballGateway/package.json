@@ -1,0 +1,9 @@
+{
+  "name": "footballGateway",
+  "version": "1.0.0",
+  "description": "绿茵战术图鉴 · 微信云开发用户收藏、PK对比队列无感同步与云存储网关",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3"
+  }
+}

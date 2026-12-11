@@ -1,0 +1,262 @@
+.header-panel {
+  padding-bottom: 16rpx;
+}
+
+.sync-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16rpx;
+  gap: 12rpx;
+}
+
+.sync-status-txt {
+  font-size: 21rpx;
+  color: #6ee7b7;
+  flex: 1;
+}
+
+.sync-btn {
+  padding: 8rpx 18rpx;
+  border-radius: 999rpx;
+  font-size: 21rpx;
+  font-weight: 700;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1rpx solid rgba(56, 189, 248, 0.38);
+  color: #bae6fd;
+}
+
+.main-tabs {
+  display: flex;
+  background: rgba(2, 6, 23, 0.6);
+  border-radius: 16rpx;
+  padding: 6rpx;
+}
+
+.main-tab {
+  flex: 1;
+  text-align: center;
+  padding: 12rpx 0;
+  font-size: 24rpx;
+  font-weight: 700;
+  color: #94a3b8;
+  border-radius: 12rpx;
+}
+
+.main-tab-active {
+  background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%);
+  color: #090d16;
+  font-weight: 900;
+}
+
+.empty-pk-card {
+  text-align: center;
+  padding: 56rpx 32rpx;
+}
+
+.empty-pk-title {
+  display: block;
+  font-size: 30rpx;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.empty-pk-sub {
+  display: block;
+  font-size: 23rpx;
+  color: #94a3b8;
+  margin-top: 12rpx;
+  line-height: 1.6;
+}
+
+.empty-pk-btns {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+  margin-top: 32rpx;
+}
+
+.btn-primary {
+  padding: 18rpx 0;
+  border-radius: 16rpx;
+  background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%);
+  color: #090d16;
+  font-weight: 900;
+  font-size: 26rpx;
+}
+
+.btn-outline {
+  padding: 16rpx 0;
+  border-radius: 16rpx;
+  background: rgba(30, 41, 59, 0.7);
+  border: 1rpx solid rgba(148, 163, 184, 0.25);
+  color: #e2e8f0;
+  font-weight: 700;
+  font-size: 25rpx;
+}
+
+.clear-link {
+  font-size: 22rpx;
+  color: #fb7185;
+}
+
+.slots-row {
+  display: flex;
+  gap: 14rpx;
+}
+
+.slot-card {
+  flex: 1;
+  position: relative;
+  border-radius: 20rpx;
+  padding: 18rpx 10rpx 14rpx;
+  background: rgba(2, 6, 23, 0.6);
+  border: 2rpx solid rgba(148, 163, 184, 0.25);
+}
+
+.slot-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.slot-remove {
+  position: absolute;
+  right: 8rpx;
+  top: 4rpx;
+  font-size: 28rpx;
+  color: #94a3b8;
+  padding: 2rpx 8rpx;
+}
+
+.slot-ovr {
+  font-size: 36rpx;
+  font-weight: 900;
+  margin-top: 6rpx;
+  line-height: 1.1;
+}
+
+.slot-name {
+  font-size: 24rpx;
+  font-weight: 800;
+  color: #f8fafc;
+  margin-top: 4rpx;
+  max-width: 180rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.slot-meta {
+  font-size: 19rpx;
+  color: #94a3b8;
+  margin-top: 2rpx;
+}
+
+.slot-add {
+  border-style: dashed;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: #64748b;
+  min-height: 210rpx;
+}
+
+.add-plus {
+  font-size: 46rpx;
+  line-height: 1;
+}
+
+.add-txt {
+  font-size: 22rpx;
+  margin-top: 8rpx;
+}
+
+.radar-wrap {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 8rpx 0;
+}
+
+.radar-canvas {
+  width: 600rpx;
+  height: 500rpx;
+}
+
+.legend-row {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 24rpx;
+  margin-top: 8rpx;
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  font-size: 22rpx;
+  color: #e2e8f0;
+  font-weight: 700;
+}
+
+.legend-dot {
+  width: 18rpx;
+  height: 18rpx;
+  border-radius: 50%;
+}
+
+.cmp-group {
+  margin-bottom: 18rpx;
+}
+
+.cmp-label {
+  display: block;
+  font-size: 22rpx;
+  color: #cbd5e1;
+  font-weight: 700;
+  margin-bottom: 6rpx;
+}
+
+.cmp-bar-line {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  margin-bottom: 6rpx;
+}
+
+.cmp-track {
+  flex: 1;
+  height: 14rpx;
+  border-radius: 999rpx;
+  background: rgba(30, 41, 59, 0.8);
+  overflow: hidden;
+}
+
+.cmp-fill {
+  height: 100%;
+  border-radius: 999rpx;
+}
+
+.cmp-val {
+  width: 56rpx;
+  text-align: right;
+  font-size: 22rpx;
+}
+
+.cmp-val-best {
+  font-weight: 900;
+}
+
+.cards-grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  row-gap: 22rpx;
+}
+
+.card-col {
+  width: 48.4%;
+}

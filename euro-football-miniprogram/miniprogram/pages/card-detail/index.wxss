@@ -1,0 +1,391 @@
+.hero-card {
+  border-radius: 28rpx;
+  padding: 26rpx 28rpx;
+  margin-bottom: 18rpx;
+  box-shadow: 0 16rpx 38rpx rgba(2, 6, 23, 0.55);
+}
+
+.hero-top-tags {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16rpx;
+}
+
+.hero-rarity-pill {
+  font-size: 21rpx;
+  font-weight: 900;
+  padding: 4rpx 14rpx;
+  border-radius: 10rpx;
+  background: rgba(0, 0, 0, 0.32);
+  color: #ffffff;
+}
+
+.hero-light .hero-rarity-pill {
+  background: rgba(28, 10, 0, 0.78);
+  color: #fef3c7;
+}
+
+.hero-month-pill {
+  font-size: 21rpx;
+  font-weight: 700;
+  opacity: 0.85;
+}
+
+.hero-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 18rpx;
+}
+
+.ovr-line {
+  display: flex;
+  align-items: baseline;
+  gap: 14rpx;
+}
+
+.hero-ovr {
+  font-size: 86rpx;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.hero-delta {
+  font-size: 26rpx;
+  font-weight: 900;
+  padding: 4rpx 12rpx;
+  border-radius: 10rpx;
+}
+
+.delta-up {
+  background: rgba(6, 95, 70, 0.88);
+  color: #6ee7b7;
+}
+
+.delta-down {
+  background: rgba(136, 19, 55, 0.88);
+  color: #fda4af;
+}
+
+.hero-pos {
+  display: block;
+  font-size: 26rpx;
+  font-weight: 800;
+  margin-top: 6rpx;
+}
+
+.hero-meta {
+  display: block;
+  font-size: 22rpx;
+  opacity: 0.82;
+  margin-top: 4rpx;
+}
+
+.hero-emblem {
+  width: 150rpx;
+  height: 164rpx;
+  border-radius: 34rpx 34rpx 56rpx 56rpx;
+  border: 4rpx solid rgba(255, 255, 255, 0.65);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  box-shadow: 0 10rpx 24rpx rgba(0, 0, 0, 0.42);
+}
+
+.emblem-num {
+  font-size: 44rpx;
+  font-weight: 900;
+  text-shadow: 0 2rpx 8rpx rgba(0, 0, 0, 0.5);
+}
+
+.emblem-club {
+  font-size: 22rpx;
+  font-weight: 800;
+  margin-top: 8rpx;
+  padding: 2rpx 14rpx;
+  border-radius: 8rpx;
+  background: rgba(0, 0, 0, 0.36);
+}
+
+.hero-name-bar {
+  padding-top: 14rpx;
+  border-top: 1rpx solid rgba(255, 255, 255, 0.24);
+}
+
+.hero-light .hero-name-bar {
+  border-color: rgba(28, 10, 0, 0.2);
+}
+
+.hero-name-zh {
+  display: block;
+  font-size: 38rpx;
+  font-weight: 900;
+}
+
+.hero-name-en {
+  display: block;
+  font-size: 23rpx;
+  opacity: 0.84;
+  margin-top: 2rpx;
+}
+
+.action-grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  row-gap: 12rpx;
+  margin-bottom: 20rpx;
+}
+
+.act-item {
+  width: 48.6%;
+  text-align: center;
+  padding: 16rpx 0;
+  border-radius: 16rpx;
+  font-size: 24rpx;
+  font-weight: 800;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1rpx solid rgba(148, 163, 184, 0.22);
+  color: #e2e8f0;
+}
+
+.act-fav-on {
+  color: #fbbf24;
+  border-color: rgba(251, 191, 36, 0.5);
+  background: rgba(245, 158, 11, 0.16);
+}
+
+.act-pk-on {
+  color: #34d399;
+  border-color: rgba(52, 211, 153, 0.5);
+  background: rgba(16, 185, 129, 0.16);
+}
+
+.act-poster {
+  background: linear-gradient(135deg, #fcd34d 0%, #f59e0b 100%);
+  color: #090d16;
+  border-color: #fbbf24;
+}
+
+.attr-row {
+  margin-bottom: 16rpx;
+}
+
+.attr-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6rpx;
+}
+
+.attr-title {
+  font-size: 24rpx;
+  font-weight: 700;
+  color: #e2e8f0;
+}
+
+.attr-code {
+  font-size: 20rpx;
+  color: #64748b;
+  margin-left: 6rpx;
+}
+
+.attr-val-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+}
+
+.attr-delta {
+  font-size: 21rpx;
+  font-weight: 800;
+}
+
+.text-up {
+  color: #34d399;
+}
+
+.text-down {
+  color: #fb7185;
+}
+
+.attr-score {
+  font-size: 28rpx;
+  font-weight: 900;
+  color: #f8fafc;
+}
+
+.attr-track {
+  height: 14rpx;
+  border-radius: 999rpx;
+  background: rgba(30, 41, 59, 0.85);
+  overflow: hidden;
+}
+
+.attr-fill {
+  height: 100%;
+  border-radius: 999rpx;
+}
+
+.traits-meta-grid {
+  display: flex;
+  gap: 12rpx;
+  margin-bottom: 16rpx;
+}
+
+.trait-box {
+  flex: 1;
+  background: rgba(2, 6, 23, 0.55);
+  border: 1rpx solid rgba(148, 163, 184, 0.14);
+  border-radius: 14rpx;
+  padding: 14rpx 12rpx;
+  text-align: center;
+}
+
+.trait-box-wide {
+  flex: 2;
+}
+
+.tb-label {
+  display: block;
+  font-size: 20rpx;
+  color: #94a3b8;
+}
+
+.tb-val {
+  display: block;
+  font-size: 24rpx;
+  font-weight: 800;
+  color: #f8fafc;
+  margin-top: 4rpx;
+}
+
+.text-amber {
+  color: #fbbf24;
+}
+
+.text-emerald {
+  color: #34d399;
+}
+
+.playstyles-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+}
+
+.ps-tag {
+  padding: 8rpx 18rpx;
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  font-weight: 700;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1rpx solid rgba(251, 191, 36, 0.35);
+  color: #fde68a;
+}
+
+.stats-grid {
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: 14rpx;
+  justify-content: space-between;
+}
+
+.stat-cell {
+  width: 31.8%;
+  background: rgba(2, 6, 23, 0.55);
+  border: 1rpx solid rgba(148, 163, 184, 0.14);
+  border-radius: 14rpx;
+  padding: 16rpx 8rpx;
+  text-align: center;
+}
+
+.sc-num {
+  display: block;
+  font-size: 30rpx;
+  font-weight: 900;
+  color: #f8fafc;
+}
+
+.sc-lbl {
+  display: block;
+  font-size: 20rpx;
+  color: #94a3b8;
+  margin-top: 4rpx;
+}
+
+.disc-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14rpx 0;
+  border-bottom: 1rpx solid rgba(148, 163, 184, 0.1);
+  gap: 16rpx;
+}
+
+.disc-key {
+  color: #94a3b8;
+  font-size: 23rpx;
+  flex-shrink: 0;
+}
+
+.disc-val {
+  color: #e2e8f0;
+  font-size: 23rpx;
+  font-weight: 700;
+  text-align: right;
+}
+
+.scout-paragraph {
+  display: block;
+  font-size: 25rpx;
+  color: #cbd5e1;
+  line-height: 1.7;
+  background: rgba(2, 6, 23, 0.5);
+  padding: 18rpx 20rpx;
+  border-radius: 16rpx;
+}
+
+.history-chart {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-around;
+  padding: 28rpx 12rpx 8rpx;
+  margin-top: 16rpx;
+  border-top: 1rpx solid rgba(148, 163, 184, 0.12);
+}
+
+.hist-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8rpx;
+}
+
+.hist-ovr {
+  font-size: 23rpx;
+  font-weight: 900;
+  color: #fde68a;
+}
+
+.hist-bar {
+  width: 44rpx;
+  border-radius: 10rpx 10rpx 4rpx 4rpx;
+  background: linear-gradient(180deg, #fbbf24 0%, #059669 100%);
+}
+
+.hist-month {
+  font-size: 20rpx;
+  color: #94a3b8;
+}
+
+.poster-offscreen {
+  position: fixed;
+  left: -9999px;
+  top: -9999px;
+  width: 360px;
+  height: 520px;
+}

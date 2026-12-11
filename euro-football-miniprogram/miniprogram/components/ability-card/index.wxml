@@ -1,0 +1,52 @@
+<view class="ac-wrap" wx:if="{{card}}">
+  <view class="ac-card {{skinClass}} {{isLightBg ? 'ac-light' : 'ac-dark'}}" bindtap="onTapCard">
+    <!-- 顶部等级标签与状态丝带 -->
+    <view class="ac-top-bar">
+      <text class="ac-rarity-tag">{{shortTag}}</text>
+      <text wx:if="{{statusText}}" class="ac-status-pill ac-status-{{statusType}}">{{statusText}}</text>
+      <text wx:elif="{{card.ovrDelta !== 0}}" class="ac-delta-pill {{card.ovrDelta > 0 ? 'ac-delta-up' : 'ac-delta-down'}}">
+        {{card.ovrDelta > 0 ? '+' : ''}}{{card.ovrDelta}}
+      </text>
+    </view>
+
+    <!-- 核心视觉区：左侧总评位置 + 右侧自绘盾牌与球衣徽章 -->
+    <view class="ac-hero">
+      <view class="ac-rating-col">
+        <text class="ac-ovr">{{card.ovr}}</text>
+        <text class="ac-pos">{{card.position}}</text>
+        <text class="ac-nation">{{card.nationality}}</text>
+      </view>
+
+      <view class="ac-emblem-col">
+        <view class="ac-jersey-circle" style="background: {{card.clubColor || '#1e293b'}};">
+          <text class="ac-jersey-num">{{card.role === 'coach' ? '帅' : (card.jersey ? '#' + card.jersey : card.position)}}</text>
+          <text class="ac-club-mini">{{card.clubBadge}}</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- 姓名铭牌 -->
+    <view class="ac-nameplate">
+      <text class="ac-name-main">{{primaryName}}</text>
+      <text class="ac-name-sub">{{subName}} · {{card.clubNameZh}}</text>
+    </view>
+
+    <!-- 六维属性 2x3 矩阵 -->
+    <view class="ac-attrs-grid">
+      <view class="ac-attr-cell" wx:for="{{attrItems}}" wx:key="code">
+        <text class="ac-attr-label">{{item.zh}}</text>
+        <text class="ac-attr-val">{{item.val}}</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 底部快捷操作栏 -->
+  <view class="ac-actions" wx:if="{{showActions}}">
+    <view class="ac-act-btn {{isFav ? 'ac-act-fav-on' : ''}}" catchtap="onTapFav">
+      <text>{{isFav ? '★ 已收藏' : '☆ 收藏'}}</text>
+    </view>
+    <view class="ac-act-btn {{inPk ? 'ac-act-pk-on' : ''}}" catchtap="onTapPk">
+      <text>{{inPk ? '✓ 对比中' : '+ 对比'}}</text>
+    </view>
+  </view>
+</view>

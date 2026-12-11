@@ -1,0 +1,141 @@
+<view class="page-shell">
+  <!-- 顶部切换与微信云同步栏 -->
+  <view class="glass-panel header-panel">
+    <view class="sync-strip">
+      <text class="sync-status-txt">
+        {{cloudEnabled ? '● 微信云数据库无感同步已开启' : '● 本机自动存储（配置云环境后支持跨设备云同步）'}}
+      </text>
+      <view class="sync-btn" bindtap="onSyncCloudNow">
+        {{syncing ? '同步中...' : '云端同步'}}
+      </view>
+    </view>
+
+    <view class="main-tabs">
+      <view class="main-tab {{activeTab === 'pk' ? 'main-tab-active' : ''}}" data-tab="pk" bindtap="onSwitchTab">
+        六维雷达对比 ({{pkCards.length}}/3)
+      </view>
+      <view class="main-tab {{activeTab === 'favs' ? 'main-tab-active' : ''}}" data-tab="favs" bindtap="onSwitchTab">
+        我的球探收藏 ({{favCards.length}})
+      </view>
+    </view>
+  </view>
+
+  <!-- 板块一：最多 3 卡六维雷达同屏对比 -->
+  <block wx:if="{{activeTab === 'pk'}}">
+    <view wx:if="{{!pkCards.length}}" class="glass-panel empty-pk-card">
+      <text class="empty-pk-title">对比台暂未添加球员或主教练</text>
+      <text class="empty-pk-sub">可在「球探卡库」点击任意卡片下方的「+ 对比」，支持最多 3 人同屏叠加六维雷达图</text>
+      <view class="empty-pk-btns">
+        <view class="btn-primary" bindtap="onLoadDemoPk">一键载入球星示范对比</view>
+        <view class="btn-outline" bindtap="onGoExplorer">前往球探卡库挑选</view>
+      </view>
+    </view>
+
+    <block wx:else>
+      <!-- 槽位卡片横排 -->
+      <view class="glass-panel">
+        <view class="section-header">
+          <view class="section-title">
+            <view class="section-accent-dot"></view>
+            <text>同屏对比角色</text>
+          </view>
+          <text class="clear-link" bindtap="onClearPk">清空全部</text>
+        </view>
+
+        <view class="slots-row">
+          <view
+            class="slot-card"
+            wx:for="{{pkCards}}"
+            wx:key="id"
+            style="border-color: {{item.seriesColor}};"
+          >
+            <view class="slot-remove" data-id="{{item.id}}" catchtap="onRemovePkCard">×</view>
+            <view bindtap="onOpenCard" data-id="{{item.id}}" class="slot-inner">
+              <view class="club-shield" style="background: {{item.clubColor}};">{{item.clubBadge}}</view>
+              <text class="slot-ovr" style="color: {{item.seriesColor}};">{{item.ovr}}</text>
+              <text class="slot-name">{{item.shortLabel}}</text>
+              <text class="slot-meta">{{item.position}} · {{item.clubNameZh}}</text>
+            </view>
+          </view>
+
+          <view wx:if="{{pkCards.length < 3}}" class="slot-card slot-add" bindtap="onGoExplorer">
+            <text class="add-plus">+</text>
+            <text class="add-txt">添加角色</text>
+          </view>
+        </view>
+      </view>
+
+      <!-- 原生 Canvas 2D 六维雷达图 -->
+      <view class="glass-panel radar-panel">
+        <view class="section-header">
+          <view class="section-title">
+            <view class="section-accent-dot"></view>
+            <text>六维能力叠加雷达</text>
+          </view>
+        </view>
+
+        <view class="radar-wrap">
+          <canvas type="2d" id="pkRadarCanvas" class="radar-canvas"></canvas>
+        </view>
+
+        <view class="legend-row">
+          <view class="legend-item" wx:for="{{pkCards}}" wx:key="id">
+            <view class="legend-dot" style="background: {{item.seriesColor}};"></view>
+            <text>{{item.shortLabel}} ({{item.ovr}})</text>
+          </view>
+        </view>
+      </view>
+
+      <!-- 逐项分维进度条优势比对 -->
+      <view class="glass-panel">
+        <view class="section-header">
+          <view class="section-title">
+            <view class="section-accent-dot"></view>
+            <text>分项能力优势明细</text>
+          </view>
+        </view>
+
+        <view class="cmp-group" wx:for="{{compareRows}}" wx:key="label">
+          <text class="cmp-label">{{item.label}}</text>
+          <view class="cmp-bars">
+            <view class="cmp-bar-line" wx:for="{{item.cells}}" wx:for-item="cell" wx:key="index">
+              <view class="cmp-track">
+                <view
+                  class="cmp-fill"
+                  style="width: {{cell.pct}}%; background: {{cell.color}}; opacity: {{cell.isBest ? 1 : 0.48}};"
+                ></view>
+              </view>
+              <text class="cmp-val {{cell.isBest ? 'cmp-val-best' : ''}}" style="color: {{cell.isBest ? cell.color : '#94a3b8'}};">
+                {{cell.val}}
+              </text>
+            </view>
+          </view>
+        </view>
+      </view>
+    </block>
+  </block>
+
+  <!-- 板块二：球探卡收藏夹 -->
+  <block wx:else>
+    <view wx:if="{{!favCards.length}}" class="glass-panel empty-pk-card">
+      <text class="empty-pk-title">收藏夹还是空的</text>
+      <text class="empty-pk-sub">在球探卡库或月度风云页点击「☆ 收藏」，即可将关注的球星收入个人球探夹</text>
+      <view class="empty-pk-btns">
+        <view class="btn-primary" bindtap="onGoExplorer">去逛球探卡库</view>
+      </view>
+    </view>
+
+    <view wx:else class="cards-grid">
+      <view class="card-col" wx:for="{{favCards}}" wx:key="id">
+        <ability-card
+          card="{{item}}"
+          isFav="{{true}}"
+          inPk="{{false}}"
+          bind:select="onOpenCard"
+          bind:togglefav="onToggleFav"
+          bind:togglepk="onTogglePk"
+        />
+      </view>
+    </view>
+  </block>
+</view>

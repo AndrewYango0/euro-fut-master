@@ -1,0 +1,57 @@
+{
+  "pages": [
+    "pages/explorer/index",
+    "pages/trends/index",
+    "pages/tactics/index",
+    "pages/leagues/index",
+    "pages/pk/index",
+    "pages/card-detail/index"
+  ],
+  "window": {
+    "backgroundTextStyle": "dark",
+    "navigationBarBackgroundColor": "#08101D",
+    "navigationBarTitleText": "绿茵战术图鉴",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#070C16"
+  },
+  "tabBar": {
+    "color": "#64748B",
+    "selectedColor": "#F59E0B",
+    "backgroundColor": "#08101D",
+    "borderStyle": "black",
+    "list": [
+      {
+        "pagePath": "pages/explorer/index",
+        "text": "球探卡库",
+        "iconPath": "assets/tabs/explorer.png",
+        "selectedIconPath": "assets/tabs/explorer-active.png"
+      },
+      {
+        "pagePath": "pages/trends/index",
+        "text": "月度风云",
+        "iconPath": "assets/tabs/trends.png",
+        "selectedIconPath": "assets/tabs/trends-active.png"
+      },
+      {
+        "pagePath": "pages/tactics/index",
+        "text": "战术沙盘",
+        "iconPath": "assets/tabs/tactics.png",
+        "selectedIconPath": "assets/tabs/tactics-active.png"
+      },
+      {
+        "pagePath": "pages/leagues/index",
+        "text": "联赛数据",
+        "iconPath": "assets/tabs/leagues.png",
+        "selectedIconPath": "assets/tabs/leagues-active.png"
+      },
+      {
+        "pagePath": "pages/pk/index",
+        "text": "对比收藏",
+        "iconPath": "assets/tabs/pk.png",
+        "selectedIconPath": "assets/tabs/pk-active.png"
+      }
+    ]
+  },
+  "style": "v2",
+  "lazyCodeLoading": "requiredComponents"
+}

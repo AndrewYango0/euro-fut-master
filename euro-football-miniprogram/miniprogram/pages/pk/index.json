@@ -1,0 +1,6 @@
+{
+  "navigationBarTitleText": "六维对比与云端收藏",
+  "usingComponents": {
+    "ability-card": "/components/ability-card/index"
+  }
+}

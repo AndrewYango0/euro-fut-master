@@ -1,0 +1,145 @@
+.guide-arrow {
+  font-weight: 700;
+  margin-left: 12rpx;
+  flex-shrink: 0;
+}
+
+.filter-panel {
+  padding-bottom: 20rpx;
+}
+
+.top-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 18rpx;
+}
+
+.brand-block {
+  display: flex;
+  flex-direction: column;
+}
+
+.brand-title {
+  font-size: 36rpx;
+  font-weight: 900;
+  color: #f8fafc;
+  letter-spacing: 1rpx;
+}
+
+.brand-sub {
+  font-size: 21rpx;
+  color: #94a3b8;
+}
+
+.month-picker-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8rpx;
+  padding: 12rpx 20rpx;
+  border-radius: 16rpx;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1rpx solid rgba(251, 191, 36, 0.42);
+  color: #fde68a;
+  font-size: 23rpx;
+  font-weight: 700;
+}
+
+.caret {
+  font-size: 20rpx;
+  opacity: 0.85;
+}
+
+.search-box {
+  display: flex;
+  align-items: center;
+  background: rgba(2, 6, 23, 0.65);
+  border: 1rpx solid rgba(148, 163, 184, 0.22);
+  border-radius: 18rpx;
+  padding: 0 20rpx;
+  height: 76rpx;
+  margin-bottom: 18rpx;
+}
+
+.search-input {
+  flex: 1;
+  height: 76rpx;
+  color: #f8fafc;
+  font-size: 25rpx;
+}
+
+.search-placeholder {
+  color: #64748b;
+}
+
+.search-clear {
+  font-size: 22rpx;
+  color: #fbbf24;
+  padding: 8rpx 12rpx;
+}
+
+.dropdown-row {
+  display: flex;
+  gap: 14rpx;
+  margin-top: 4rpx;
+  margin-bottom: 16rpx;
+}
+
+.dropdown-half {
+  flex: 1;
+}
+
+.dropdown-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14rpx 20rpx;
+  border-radius: 14rpx;
+  background: rgba(30, 41, 59, 0.72);
+  border: 1rpx solid rgba(148, 163, 184, 0.2);
+  font-size: 23rpx;
+  color: #e2e8f0;
+  font-weight: 600;
+}
+
+.result-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 22rpx;
+  color: #94a3b8;
+  padding-top: 8rpx;
+  border-top: 1rpx solid rgba(148, 163, 184, 0.12);
+}
+
+.highlight-num {
+  color: #fbbf24;
+  font-weight: 800;
+}
+
+.pk-float-link {
+  color: #34d399;
+  font-weight: 800;
+  background: rgba(16, 185, 129, 0.14);
+  padding: 6rpx 16rpx;
+  border-radius: 999rpx;
+  border: 1rpx solid rgba(52, 211, 153, 0.35);
+}
+
+.cards-grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  row-gap: 22rpx;
+}
+
+.card-col {
+  width: 48.4%;
+}
+
+.load-more-tip {
+  text-align: center;
+  padding: 28rpx 0 8rpx;
+  color: #94a3b8;
+  font-size: 23rpx;
+}

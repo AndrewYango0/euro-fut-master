@@ -1,0 +1,228 @@
+<view class="page-shell">
+  <view wx:if="{{loading}}" class="empty-box">正在调取球探能力档案...</view>
+  <view wx:elif="{{!card}}" class="empty-box">未找到该角色档案</view>
+
+  <block wx:else>
+    <!-- 顶部巨幅角色卡视觉区 -->
+    <view class="hero-card {{rarityMeta.skinClass}} {{rarityMeta.isLightBg ? 'hero-light' : 'hero-dark'}}">
+      <view class="hero-top-tags">
+        <text class="hero-rarity-pill">{{rarityMeta.label}}</text>
+        <text class="hero-month-pill">{{card.month}} 档案</text>
+      </view>
+
+      <view class="hero-main">
+        <view class="hero-left">
+          <view class="ovr-line">
+            <text class="hero-ovr">{{card.ovr}}</text>
+            <text wx:if="{{card.ovrDelta !== 0}}" class="hero-delta {{card.ovrDelta > 0 ? 'delta-up' : 'delta-down'}}">
+              {{card.ovrDelta > 0 ? '+' : ''}}{{card.ovrDelta}}
+            </text>
+          </view>
+          <text class="hero-pos">{{card.position}} · {{card.role === 'coach' ? '主教练' : '注册球员'}}</text>
+          <text class="hero-meta">{{card.nationality}} · {{card.age}}岁 · 基础分 {{card.baseOvr}}</text>
+        </view>
+
+        <view class="hero-emblem" style="background: {{card.clubColor}};">
+          <text class="emblem-num">{{card.role === 'coach' ? '主帅' : (card.jersey ? '#' + card.jersey : card.position)}}</text>
+          <text class="emblem-club">{{card.clubBadge}}</text>
+        </view>
+      </view>
+
+      <view class="hero-name-bar">
+        <text class="hero-name-zh">{{primaryName}}</text>
+        <text class="hero-name-en">{{card.name}} · {{card.clubNameZh}} ({{card.leagueName}})</text>
+      </view>
+    </view>
+
+    <!-- 快捷操作栏：收藏、对比、查看所属俱乐部战术板、导出高清海报 -->
+    <view class="action-grid">
+      <view class="act-item {{isFav ? 'act-fav-on' : ''}}" bindtap="onToggleFav">
+        {{isFav ? '★ 已收藏' : '☆ 收藏档案'}}
+      </view>
+      <view class="act-item {{inPk ? 'act-pk-on' : ''}}" bindtap="onTogglePk">
+        {{inPk ? '✓ 已在对比台' : '+ 加入对比'}}
+      </view>
+      <view class="act-item" bindtap="onJumpClubTactics">
+        球队战术板
+      </view>
+      <view class="act-item act-poster" bindtap="onExportPoster">
+        {{exporting ? '生成中...' : '保存高清卡面'}}
+      </view>
+    </view>
+
+    <!-- 六维属性详表 -->
+    <view class="glass-panel">
+      <view class="section-header">
+        <view class="section-title">
+          <view class="section-accent-dot"></view>
+          <text>角色专属六维能力</text>
+        </view>
+        <text class="section-subtitle">当月状态指数 {{card.formScore}} 分</text>
+      </view>
+
+      <view class="attr-row" wx:for="{{attrRows}}" wx:key="code">
+        <view class="attr-head">
+          <text class="attr-title">{{item.zh}} <text class="attr-code">{{item.code}}</text></text>
+          <view class="attr-val-wrap">
+            <text wx:if="{{item.delta !== 0}}" class="attr-delta {{item.delta > 0 ? 'text-up' : 'text-down'}}">
+              {{item.delta > 0 ? '+' : ''}}{{item.delta}}
+            </text>
+            <text class="attr-score">{{item.val}}</text>
+          </view>
+        </view>
+        <view class="attr-track">
+          <view class="attr-fill" style="width: {{item.pct}}%; background: {{item.barColor}};"></view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 技术特点与惯用脚 / 战术风格 -->
+    <view class="glass-panel">
+      <view class="section-header">
+        <view class="section-title">
+          <view class="section-accent-dot"></view>
+          <text>{{card.role === 'coach' ? '执教战术画像' : '技术特点与身体素质'}}</text>
+        </view>
+      </view>
+
+      <view wx:if="{{card.role === 'player'}}" class="traits-meta-grid">
+        <view class="trait-box">
+          <text class="tb-label">惯用脚</text>
+          <text class="tb-val">{{footZh}}</text>
+        </view>
+        <view class="trait-box">
+          <text class="tb-label">逆足能力</text>
+          <text class="tb-val text-amber">{{weakStars}}</text>
+        </view>
+        <view class="trait-box">
+          <text class="tb-label">花式技巧</text>
+          <text class="tb-val text-amber">{{skillStars}}</text>
+        </view>
+      </view>
+
+      <view wx:else class="traits-meta-grid">
+        <view class="trait-box">
+          <text class="tb-label">主打阵型</text>
+          <text class="tb-val text-amber">{{card.formation || '4-2-3-1'}}</text>
+        </view>
+        <view class="trait-box trait-box-wide">
+          <text class="tb-label">战术标签</text>
+          <text class="tb-val">{{card.tacticalStyle || '均衡攻防组织'}}</text>
+        </view>
+      </view>
+
+      <view class="playstyles-wrap" wx:if="{{card.playStyles && card.playStyles.length}}">
+        <text class="ps-tag" wx:for="{{card.playStyles}}" wx:key="*this">◆ {{item}}</text>
+      </view>
+    </view>
+
+    <!-- 当月实战技术统计 -->
+    <view class="glass-panel" wx:if="{{card.playerStats || card.coachRecord}}">
+      <view class="section-header">
+        <view class="section-title">
+          <view class="section-accent-dot"></view>
+          <text>当月联赛实战表现</text>
+        </view>
+      </view>
+
+      <view wx:if="{{card.playerStats}}" class="stats-grid">
+        <view class="stat-cell">
+          <text class="sc-num">{{card.playerStats.appearances}}</text>
+          <text class="sc-lbl">出场次数</text>
+        </view>
+        <view class="stat-cell">
+          <text class="sc-num">{{card.playerStats.minutes}}'</text>
+          <text class="sc-lbl">出场时间</text>
+        </view>
+        <view class="stat-cell">
+          <text class="sc-num text-amber">{{card.playerStats.goals}}</text>
+          <text class="sc-lbl">进球</text>
+        </view>
+        <view class="stat-cell">
+          <text class="sc-num text-emerald">{{card.playerStats.assists}}</text>
+          <text class="sc-lbl">助攻</text>
+        </view>
+        <view class="stat-cell">
+          <text class="sc-num">{{card.isGK ? card.playerStats.saves : card.playerStats.cleanSheets}}</text>
+          <text class="sc-lbl">{{card.isGK ? '扑救' : '零封场次'}}</text>
+        </view>
+        <view class="stat-cell">
+          <text class="sc-num">{{card.playerStats.matchRating}}</text>
+          <text class="sc-lbl">场均评分</text>
+        </view>
+      </view>
+
+      <view wx:elif="{{card.coachRecord}}" class="stats-grid">
+        <view class="stat-cell">
+          <text class="sc-num">{{card.coachRecord.played}}</text>
+          <text class="sc-lbl">执教场次</text>
+        </view>
+        <view class="stat-cell">
+          <text class="sc-num text-emerald">{{card.coachRecord.wins}}胜{{card.coachRecord.draws}}平{{card.coachRecord.losses}}负</text>
+          <text class="sc-lbl">当月战绩</text>
+        </view>
+        <view class="stat-cell">
+          <text class="sc-num text-amber">{{card.coachRecord.points}}</text>
+          <text class="sc-lbl">当月拿分</text>
+        </view>
+        <view class="stat-cell">
+          <text class="sc-num">{{card.coachRecord.goalsFor}}/{{card.coachRecord.goalsAgainst}}</text>
+          <text class="sc-lbl">进/失球</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- 伤病与累计红黄牌纪律档案 -->
+    <view class="glass-panel" wx:if="{{card.rosterStatus}}">
+      <view class="section-header">
+        <view class="section-title">
+          <view class="section-accent-dot"></view>
+          <text>出勤健康与红黄牌纪律</text>
+        </view>
+      </view>
+
+      <view class="discipline-rows">
+        <view class="disc-line">
+          <text class="disc-key">当前出战状态</text>
+          <text class="tag-badge {{card.rosterStatus.availability === 'available' && !card.rosterStatus.isSuspended ? 'tag-up' : 'tag-down'}}">
+            {{card.rosterStatus.isSuspended ? '停赛缺阵' : (card.rosterStatus.availability === 'injured' ? '确认伤缺' : (card.rosterStatus.availability === 'doubtful' ? '出战存疑' : '健康可出战'))}}
+          </text>
+        </view>
+        <view class="disc-line" wx:if="{{card.rosterStatus.injuryType}}">
+          <text class="disc-key">伤病信息</text>
+          <text class="disc-val">{{card.rosterStatus.injuryType}} {{card.rosterStatus.expectedReturn ? '· 预计复出 ' + card.rosterStatus.expectedReturn : ''}}</text>
+        </view>
+        <view class="disc-line" wx:if="{{card.role === 'player'}}">
+          <text class="disc-key">赛季累计吃牌</text>
+          <text class="disc-val">
+            {{card.rosterStatus.seasonYellows}} 黄 {{card.rosterStatus.seasonReds}} 红
+            {{card.rosterStatus.yellowWarning ? '（差 ' + card.rosterStatus.cardsToBan + ' 黄触发停赛预警）' : ''}}
+          </text>
+        </view>
+      </view>
+    </view>
+
+    <!-- 球探月度评语与跨月总评走势 -->
+    <view class="glass-panel">
+      <view class="section-header">
+        <view class="section-title">
+          <view class="section-accent-dot"></view>
+          <text>球探技术简评与历史走势</text>
+        </view>
+      </view>
+
+      <text class="scout-paragraph">{{card.scoutReport || '本月保持稳定战术贡献。'}}</text>
+
+      <view class="history-chart" wx:if="{{historyPoints.length}}">
+        <view class="hist-col" wx:for="{{historyPoints}}" wx:key="month">
+          <text class="hist-ovr">{{item.ovr}}</text>
+          <view class="hist-bar" style="height: {{item.barHeight}}rpx;"></view>
+          <text class="hist-month">{{item.month}}</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- 离屏高清海报绘制画布 -->
+    <canvas type="2d" id="posterCanvas" class="poster-offscreen"></canvas>
+  </block>
+</view>

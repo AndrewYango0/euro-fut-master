@@ -1,0 +1,357 @@
+<view class="page-shell">
+  <!-- 联赛与板块导航 -->
+  <view class="glass-panel nav-panel">
+    <scroll-view class="pill-scroll" scroll-x enable-flex>
+      <view class="pill-row">
+        <view
+          wx:for="{{leagues}}"
+          wx:key="id"
+          data-id="{{item.id}}"
+          bindtap="onSelectLeague"
+          class="pill-item {{activeLeague === item.id ? 'pill-item-active' : ''}}"
+        >
+          {{item.name}}
+        </view>
+      </view>
+    </scroll-view>
+
+    <view class="main-tabs">
+      <view class="main-tab {{activeTab === 'standings' ? 'main-tab-active' : ''}}" data-tab="standings" bindtap="onSwitchTab">
+        联赛积分榜
+      </view>
+      <view class="main-tab {{activeTab === 'leaders' ? 'main-tab-active' : ''}}" data-tab="leaders" bindtap="onSwitchTab">
+        赛季球员榜
+      </view>
+      <view class="main-tab {{activeTab === 'matches' ? 'main-tab-active' : ''}}" data-tab="matches" bindtap="onSwitchTab">
+        赛程与首发
+      </view>
+    </view>
+  </view>
+
+  <view wx:if="{{loading}}" class="empty-box">正在加载联赛统计数据...</view>
+
+  <!-- 一、积分榜 -->
+  <block wx:elif="{{activeTab === 'standings'}}">
+    <view class="overview-strip" wx:if="{{pureStats}}">
+      <view class="ov-pill">
+        <text class="ov-label">场均进球</text>
+        <text class="ov-val">{{pureStats.avgGoals}}</text>
+      </view>
+      <view class="ov-pill" wx:if="{{pureStats.bestAttack}}">
+        <text class="ov-label">最强火力</text>
+        <text class="ov-val">{{pureStats.bestAttack.nameZh}} ({{pureStats.bestAttack.value}})</text>
+      </view>
+      <view class="ov-pill" wx:if="{{pureStats.bestDefense}}">
+        <text class="ov-label">最稳防线</text>
+        <text class="ov-val">{{pureStats.bestDefense.nameZh}} ({{pureStats.bestDefense.value}})</text>
+      </view>
+    </view>
+
+    <view class="glass-panel table-panel">
+      <view class="sub-switch-row">
+        <view class="sub-btn {{standingScope === 'total' ? 'sub-btn-on' : ''}}" data-scope="total" bindtap="onSwitchStandingScope">总积分</view>
+        <view class="sub-btn {{standingScope === 'home' ? 'sub-btn-on' : ''}}" data-scope="home" bindtap="onSwitchStandingScope">主场榜</view>
+        <view class="sub-btn {{standingScope === 'away' ? 'sub-btn-on' : ''}}" data-scope="away" bindtap="onSwitchStandingScope">客场榜</view>
+      </view>
+
+      <view class="st-head">
+        <text class="col-rank">#</text>
+        <text class="col-team">俱乐部 (点击看战术板)</text>
+        <text class="col-num">赛</text>
+        <text class="col-wdl">胜/平/负</text>
+        <text class="col-gd">净胜</text>
+        <text class="col-pts">积分</text>
+      </view>
+
+      <view
+        class="st-row"
+        wx:for="{{standingRows}}"
+        wx:key="clubId"
+        data-clubid="{{item.clubId}}"
+        bindtap="onTapClubTactics"
+      >
+        <view class="col-rank">
+          <view wx:if="{{item.zoneColor}}" class="zone-bar" style="background: {{item.zoneColor}};"></view>
+          <text class="rank-txt">{{item.rank}}</text>
+        </view>
+        <view class="col-team team-cell">
+          <view class="club-shield club-shield-sm" style="background: {{item.clubColor}};">{{item.clubBadge}}</view>
+          <view class="team-text-wrap">
+            <text class="team-name-txt">{{item.nameZh}}</text>
+            <view class="recent-dots" wx:if="{{item.recent5.length}}">
+              <text
+                wx:for="{{item.recent5}}"
+                wx:for-item="res"
+                wx:key="*this"
+                class="dot-{{res}}"
+              >{{res === 'W' ? '胜' : (res === 'D' ? '平' : '负')}}</text>
+            </view>
+          </view>
+        </view>
+        <text class="col-num">{{item.played}}</text>
+        <text class="col-wdl">{{item.wins}}/{{item.draws}}/{{item.losses}}</text>
+        <text class="col-gd">{{item.gd > 0 ? '+' + item.gd : item.gd}}</text>
+        <text class="col-pts pts-strong">{{item.points}}</text>
+      </view>
+    </view>
+  </block>
+
+  <!-- 二、赛季球员数据榜 -->
+  <block wx:elif="{{activeTab === 'leaders'}}">
+    <view class="glass-panel">
+      <view class="sub-switch-row">
+        <view class="sub-btn {{leaderType === 'scorers' ? 'sub-btn-on' : ''}}" data-type="scorers" bindtap="onSwitchLeaderType">射手榜</view>
+        <view class="sub-btn {{leaderType === 'assisters' ? 'sub-btn-on' : ''}}" data-type="assisters" bindtap="onSwitchLeaderType">助攻榜</view>
+        <view class="sub-btn {{leaderType === 'contributors' ? 'sub-btn-on' : ''}}" data-type="contributors" bindtap="onSwitchLeaderType">参与进球</view>
+        <view class="sub-btn {{leaderType === 'discipline' ? 'sub-btn-on' : ''}}" data-type="discipline" bindtap="onSwitchLeaderType">红黄牌</view>
+      </view>
+
+      <view
+        class="leader-row"
+        wx:for="{{leaderRows}}"
+        wx:key="index"
+        data-cardid="{{item.cardId}}"
+        bindtap="onTapLeaderCard"
+      >
+        <text class="ld-rank {{item.rankNum <= 3 ? 'ld-top3' : ''}}">{{item.rankNum}}</text>
+        <view class="club-shield" style="background: {{item.clubColor}};">{{item.clubBadge}}</view>
+        <view class="ld-info">
+          <text class="ld-name">{{item.name}}</text>
+          <text class="ld-club">{{item.clubNameZh}} · {{item.position}}</text>
+        </view>
+        <view class="ld-stats">
+          <text class="ld-main">{{item.mainVal}}</text>
+          <text class="ld-sub">{{item.subVal}}</text>
+        </view>
+      </view>
+    </view>
+  </block>
+
+  <!-- 三、赛程比分与赛前官方首发 (含 T-15m 终检封盘) -->
+  <block wx:else>
+    <view class="glass-panel">
+      <view class="sub-switch-row">
+        <view class="sub-btn {{matchFilter === 'post' ? 'sub-btn-on' : ''}}" data-filter="post" bindtap="onSwitchMatchFilter">
+          近期完场赛果
+        </view>
+        <view class="sub-btn {{matchFilter === 'pre' ? 'sub-btn-on' : ''}}" data-filter="pre" bindtap="onSwitchMatchFilter">
+          待开赛与临场首发
+        </view>
+      </view>
+
+      <view wx:if="{{!matchRows.length}}" class="empty-box">暂无对应赛程数据</view>
+
+      <view
+        class="match-card"
+        wx:for="{{matchRows}}"
+        wx:key="id"
+      >
+        <view class="mc-clickable" data-id="{{item.id}}" bindtap="onToggleMatchExpand">
+          <view class="mc-meta">
+            <text class="mc-round">{{item.leagueName}} · {{item.roundLabel}}</text>
+            <text class="mc-time">{{item.dateBj}} {{item.timeBj}}</text>
+            <view class="mc-badges">
+              <text
+                wx:if="{{lineupBadgesById[item.id]}}"
+                class="xi-pill xi-pill-{{lineupBadgesById[item.id].tone}}"
+              >{{lineupBadgesById[item.id].text}}</text>
+              <text class="mc-status {{item.status === 'post' ? 'mc-status-done' : ''}}">
+                {{item.status === 'post' ? '完场' : (item.status === 'in' ? item.statusLabel : '未开赛')}}
+              </text>
+            </view>
+          </view>
+
+          <view class="mc-teams">
+            <view class="mc-side mc-home">
+              <text class="mc-team-name">{{item.homeNameZh}}</text>
+              <view class="club-shield club-shield-sm" style="background: {{item.homeColor}};">{{item.homeBadge}}</view>
+            </view>
+
+            <view class="mc-score-box">
+              <text wx:if="{{item.status !== 'pre'}}" class="mc-score">{{item.homeScore}} : {{item.awayScore}}</text>
+              <text wx:else class="mc-vs">VS</text>
+              <text wx:if="{{item.status === 'post' && item.htHomeScore !== null}}" class="mc-ht">
+                半场 {{item.htHomeScore}}-{{item.htAwayScore}}
+              </text>
+              <text wx:else class="mc-expand-hint">{{expandedMatchId === item.id ? '收起 ▲' : '首发/统计 ▼'}}</text>
+            </view>
+
+            <view class="mc-side mc-away">
+              <view class="club-shield club-shield-sm" style="background: {{item.awayColor}};">{{item.awayBadge}}</view>
+              <text class="mc-team-name">{{item.awayNameZh}}</text>
+            </view>
+          </view>
+        </view>
+
+        <!-- 展开区：11v11 官方真实首发 (含 T-15m 终检封盘) + 场面统计时间轴 -->
+        <view class="mc-detail" wx:if="{{expandedMatchId === item.id}}">
+          <view class="detail-tabs">
+            <view
+              class="d-tab {{matchDetailSubTab === 'lineup' ? 'd-tab-on' : ''}}"
+              data-sub="lineup"
+              catchtap="onSwitchMatchSubTab"
+            >
+              11v11 首发名单
+            </view>
+            <view
+              class="d-tab {{matchDetailSubTab === 'stats' ? 'd-tab-on' : ''}}"
+              data-sub="stats"
+              catchtap="onSwitchMatchSubTab"
+            >
+              技术统计与事件
+            </view>
+          </view>
+
+          <!-- 子页签 1：官方真实首发与轮换核验 -->
+          <block wx:if="{{matchDetailSubTab === 'lineup'}}">
+            <view wx:if="{{lineupLoading}}" class="lineup-loading">正在核验赛事官方首发名单...</view>
+
+            <block wx:elif="{{activeMatchLineup}}">
+              <view class="xi-status-box {{activeMatchLineup.bothConfirmed ? 'xi-box-confirmed' : ''}}">
+                <view class="xi-status-head">
+                  <text class="xi-headline">
+                    {{activeMatchLineup.bothConfirmed ? (activeMatchLineup.finalLocked ? '🔒 ' : '✓ ') : '📋 '}}{{activeMatchLineup.statusHeadline}}
+                  </text>
+                  <view class="xi-refresh-btn" catchtap="onForceProbeLineup">
+                    {{activeMatchLineup.anyConfirmed ? '刷新' : '探测首发'}}
+                  </view>
+                </view>
+                <text wx:if="{{activeMatchLineup.statusHint}}" class="xi-hint">{{activeMatchLineup.statusHint}}</text>
+              </view>
+
+              <!-- 赛前 15 分钟热身临场换人提醒 -->
+              <view wx:if="{{activeMatchLineup.warmupSwaps.length}}" class="warmup-alert">
+                <text class="warmup-tag">热身临场变动</text>
+                <text class="warmup-txt">{{activeMatchLineup.warmupSwaps[0]}}</text>
+              </view>
+
+              <!-- 双队轮换审计与首发均评对比 -->
+              <view class="rot-summary-grid">
+                <view class="rot-col">
+                  <view class="rot-head">
+                    <text class="rot-team">{{item.homeNameZh}}</text>
+                    <text class="rot-fmt">{{activeMatchLineup.home.formation}}</text>
+                  </view>
+                  <text class="rot-desc">{{activeMatchLineup.home.summaryText}}</text>
+                </view>
+                <view class="rot-col">
+                  <view class="rot-head">
+                    <text class="rot-team">{{item.awayNameZh}}</text>
+                    <text class="rot-fmt">{{activeMatchLineup.away.formation}}</text>
+                  </view>
+                  <text class="rot-desc">{{activeMatchLineup.away.summaryText}}</text>
+                </view>
+              </view>
+
+              <!-- 双列 11v11 首发球员对位清单 -->
+              <view class="xi-columns">
+                <view class="xi-col">
+                  <view class="xi-col-title">
+                    {{item.homeNameZh}} {{activeMatchLineup.home.isOfficial ? '(官方11人)' : '(推演11人)'}}
+                  </view>
+                  <view
+                    class="xi-player-row"
+                    wx:for="{{activeMatchLineup.home.starters}}"
+                    wx:for-item="hp"
+                    wx:key="index"
+                    data-cardid="{{hp.player.id}}"
+                    catchtap="onTapLeaderCard"
+                  >
+                    <text class="xi-ovr">{{hp.player.ovr}}</text>
+                    <text class="xi-pos">{{hp.role}}</text>
+                    <text class="xi-name">{{hp.shortLabel}}</text>
+                    <text wx:if="{{hp.isSurprise}}" class="xi-rot-tag">轮</text>
+                    <text wx:if="{{hp.subOutMinute}}" class="xi-sub-out">↓{{hp.subOutMinute}}</text>
+                  </view>
+                </view>
+
+                <view class="xi-col">
+                  <view class="xi-col-title">
+                    {{item.awayNameZh}} {{activeMatchLineup.away.isOfficial ? '(官方11人)' : '(推演11人)'}}
+                  </view>
+                  <view
+                    class="xi-player-row"
+                    wx:for="{{activeMatchLineup.away.starters}}"
+                    wx:for-item="ap"
+                    wx:key="index"
+                    data-cardid="{{ap.player.id}}"
+                    catchtap="onTapLeaderCard"
+                  >
+                    <text class="xi-ovr xi-ovr-sky">{{ap.player.ovr}}</text>
+                    <text class="xi-pos">{{ap.role}}</text>
+                    <text class="xi-name">{{ap.shortLabel}}</text>
+                    <text wx:if="{{ap.isSurprise}}" class="xi-rot-tag">轮</text>
+                    <text wx:if="{{ap.subOutMinute}}" class="xi-sub-out">↓{{ap.subOutMinute}}</text>
+                  </view>
+                </view>
+              </view>
+
+              <!-- 替补席简表 -->
+              <view class="bench-strip" wx:if="{{activeMatchLineup.home.bench.length || activeMatchLineup.away.bench.length}}">
+                <view class="bench-line">
+                  <text class="bench-side-lbl">主队替补：</text>
+                  <text
+                    class="bench-tag {{hb.subbedIn ? 'bench-tag-in' : ''}}"
+                    wx:for="{{activeMatchLineup.home.bench}}"
+                    wx:for-item="hb"
+                    wx:key="index"
+                    data-cardid="{{hb.player.id}}"
+                    catchtap="onTapLeaderCard"
+                  >{{hb.shortLabel}}{{hb.subInMinute ? '↑' + hb.subInMinute : ''}}</text>
+                </view>
+                <view class="bench-line">
+                  <text class="bench-side-lbl">客队替补：</text>
+                  <text
+                    class="bench-tag {{ab.subbedIn ? 'bench-tag-in' : ''}}"
+                    wx:for="{{activeMatchLineup.away.bench}}"
+                    wx:for-item="ab"
+                    wx:key="index"
+                    data-cardid="{{ab.player.id}}"
+                    catchtap="onTapLeaderCard"
+                  >{{ab.shortLabel}}{{ab.subInMinute ? '↑' + ab.subInMinute : ''}}</text>
+                </view>
+              </view>
+            </block>
+          </block>
+
+          <!-- 子页签 2：场面技术统计与时间轴事件 -->
+          <block wx:else>
+            <view class="stat-bars" wx:if="{{item.statBars.length}}">
+              <view class="stat-bar-item" wx:for="{{item.statBars}}" wx:for-item="sb" wx:key="label">
+                <view class="sb-nums">
+                  <text>{{sb.home}}</text>
+                  <text class="sb-title">{{sb.label}}</text>
+                  <text>{{sb.away}}</text>
+                </view>
+                <view class="sb-track">
+                  <view class="sb-fill-home" style="width: {{sb.homePct}}%;"></view>
+                </view>
+              </view>
+            </view>
+            <view wx:else class="lineup-loading">比赛完场后展示控球、射门、角球对比数据</view>
+
+            <view class="events-list" wx:if="{{item.events.length}}">
+              <view class="ev-row" wx:for="{{item.events}}" wx:for-item="ev" wx:key="index">
+                <text class="ev-min">{{ev.minute}}</text>
+                <text class="ev-tag ev-tag-{{ev.type}}">
+                  {{ev.type === 'red' ? '红牌' : (ev.type === 'yellow' ? '黄牌' : (ev.type === 'penalty' ? '点球' : (ev.type === 'own_goal' ? '乌龙' : '进球')))}}
+                </text>
+                <text class="ev-player">{{ev.side === 'home' ? '[主]' : '[客]'}} {{ev.playerName}}</text>
+                <text wx:if="{{ev.assistName}}" class="ev-assist">(助攻: {{ev.assistName}})</text>
+              </view>
+            </view>
+          </block>
+
+          <view class="mc-actions-row">
+            <view class="jump-tactics-btn" catchtap="onTapClubTactics" data-clubid="{{item.homeClubId}}">
+              {{item.homeNameZh}}战术沙盘
+            </view>
+            <view class="jump-tactics-btn" catchtap="onTapClubTactics" data-clubid="{{item.awayClubId}}">
+              {{item.awayNameZh}}战术沙盘
+            </view>
+          </view>
+        </view>
+      </view>
+    </view>
+  </block>
+</view>

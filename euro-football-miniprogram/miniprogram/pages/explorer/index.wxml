@@ -1,0 +1,116 @@
+<view class="page-shell">
+  <!-- 云开发状态与月份切换 -->
+  <view class="cloud-banner {{dataMode === 'cloud' ? 'cloud-banner-live' : 'cloud-banner-preview'}}" bindtap="onTapCloudGuide">
+    <text>{{dataMode === 'cloud' ? '● 微信云开发实时分片已启用' : '● 内置精选包模式（点击查看云存储解锁全量 3100+ 卡指引）'}}</text>
+    <text class="guide-arrow">说明 ›</text>
+  </view>
+
+  <view class="glass-panel filter-panel">
+    <view class="top-toolbar">
+      <view class="brand-block">
+        <text class="brand-title">绿茵战术图鉴</text>
+        <text class="brand-sub">五大联赛球探六维能力数据库</text>
+      </view>
+
+      <picker wx:if="{{months.length}}" mode="selector" range="{{months}}" range-key="label" value="{{monthIndex}}" bindchange="onMonthChange">
+        <view class="month-picker-btn">
+          <text>{{months[monthIndex].label || activeMonth}}</text>
+          <text class="caret">▾</text>
+        </view>
+      </picker>
+    </view>
+
+    <!-- 搜索框 -->
+    <view class="search-box">
+      <input
+        class="search-input"
+        type="text"
+        placeholder="搜索姓名、俱乐部、国籍、技术特点..."
+        placeholder-class="search-placeholder"
+        value="{{keyword}}"
+        bindinput="onKeywordInput"
+      />
+      <view wx:if="{{keyword}}" class="search-clear" bindtap="onClearKeyword">清除</view>
+    </view>
+
+    <!-- 联赛切换 -->
+    <scroll-view class="pill-scroll" scroll-x enable-flex>
+      <view class="pill-row">
+        <view
+          wx:for="{{leagues}}"
+          wx:key="id"
+          data-id="{{item.id}}"
+          bindtap="onSelectLeague"
+          class="pill-item {{activeLeague === item.id ? 'pill-item-active' : ''}}"
+        >
+          {{item.name}}
+        </view>
+      </view>
+    </scroll-view>
+
+    <!-- 位置筛选 -->
+    <scroll-view class="pill-scroll" scroll-x enable-flex>
+      <view class="pill-row">
+        <view
+          wx:for="{{posFilters}}"
+          wx:key="id"
+          data-id="{{item.id}}"
+          bindtap="onSelectPos"
+          class="pill-item {{activePos === item.id ? 'pill-item-emerald' : ''}}"
+        >
+          {{item.label}}
+        </view>
+      </view>
+    </scroll-view>
+
+    <!-- 等级与排序下拉 -->
+    <view class="dropdown-row">
+      <picker class="dropdown-half" mode="selector" range="{{rarityOptions}}" range-key="label" value="{{rarityIndex}}" bindchange="onRarityChange">
+        <view class="dropdown-btn">
+          <text>{{rarityOptions[rarityIndex].label}}</text>
+          <text class="caret">▾</text>
+        </view>
+      </picker>
+
+      <picker class="dropdown-half" mode="selector" range="{{sortOptions}}" range-key="label" value="{{sortIndex}}" bindchange="onSortChange">
+        <view class="dropdown-btn">
+          <text>{{sortOptions[sortIndex].label}}</text>
+          <text class="caret">▾</text>
+        </view>
+      </picker>
+    </view>
+
+    <view class="result-bar">
+      <text>当前筛选命中 <text class="highlight-num">{{totalMatched}}</text> 张角色能力卡</text>
+      <view wx:if="{{pkCount > 0}}" class="pk-float-link" bindtap="onJumpToPk">
+        对比台 ({{pkCount}}/3) ›
+      </view>
+    </view>
+  </view>
+
+  <!-- 2列角色卡瀑布网格 -->
+  <view wx:if="{{loading}}" class="empty-box">正在同步球探能力分片...</view>
+
+  <view wx:elif="{{!visibleCards.length}}" class="empty-box">
+    未找到符合筛选条件的角色卡，请尝试切换联赛或清空关键词
+  </view>
+
+  <view wx:else class="cards-grid">
+    <view class="card-col" wx:for="{{visibleCards}}" wx:key="id">
+      <ability-card
+        card="{{item}}"
+        isFav="{{!!favMap[item.id]}}"
+        inPk="{{!!pkMap[item.id]}}"
+        bind:select="onOpenCardDetail"
+        bind:togglefav="onToggleFav"
+        bind:togglepk="onTogglePk"
+      />
+    </view>
+  </view>
+
+  <view wx:if="{{hasMore}}" class="load-more-tip">上滑加载更多球探卡...</view>
+
+  <view class="compliance-note">
+    数据说明：本工具基于联赛公开技术统计动态推演球员与教练六维能力图鉴，仅供球迷战术交流与体育信息查询。
+  </view>
+</view>

@@ -1,0 +1,7 @@
+{
+  "navigationBarTitleText": "月度风云与伤停追踪",
+  "enablePullDownRefresh": true,
+  "usingComponents": {
+    "ability-card": "/components/ability-card/index"
+  }
+}

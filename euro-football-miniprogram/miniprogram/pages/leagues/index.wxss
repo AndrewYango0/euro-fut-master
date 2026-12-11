@@ -1,0 +1,764 @@
+.nav-panel {
+  padding-bottom: 16rpx;
+}
+
+.main-tabs {
+  display: flex;
+  background: rgba(2, 6, 23, 0.6);
+  border-radius: 16rpx;
+  padding: 6rpx;
+}
+
+.main-tab {
+  flex: 1;
+  text-align: center;
+  padding: 12rpx 0;
+  font-size: 24rpx;
+  font-weight: 700;
+  color: #94a3b8;
+  border-radius: 12rpx;
+}
+
+.main-tab-active {
+  background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%);
+  color: #090d16;
+  font-weight: 900;
+}
+
+.overview-strip {
+  display: flex;
+  gap: 12rpx;
+  margin-bottom: 18rpx;
+}
+
+.ov-pill {
+  flex: 1;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1rpx solid rgba(148, 163, 184, 0.16);
+  border-radius: 18rpx;
+  padding: 14rpx 12rpx;
+  display: flex;
+  flex-direction: column;
+}
+
+.ov-label {
+  font-size: 19rpx;
+  color: #94a3b8;
+}
+
+.ov-val {
+  font-size: 22rpx;
+  font-weight: 800;
+  color: #fde68a;
+  margin-top: 4rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sub-switch-row {
+  display: flex;
+  gap: 10rpx;
+  margin-bottom: 18rpx;
+}
+
+.sub-btn {
+  flex: 1;
+  text-align: center;
+  padding: 10rpx 0;
+  border-radius: 12rpx;
+  font-size: 22rpx;
+  font-weight: 700;
+  color: #94a3b8;
+  background: rgba(30, 41, 59, 0.65);
+  border: 1rpx solid rgba(148, 163, 184, 0.14);
+}
+
+.sub-btn-on {
+  color: #ecfdf5;
+  background: rgba(16, 185, 129, 0.22);
+  border-color: #34d399;
+}
+
+.table-panel {
+  padding-left: 16rpx;
+  padding-right: 16rpx;
+}
+
+.st-head {
+  display: flex;
+  align-items: center;
+  padding: 10rpx 4rpx;
+  font-size: 20rpx;
+  color: #64748b;
+  border-bottom: 1rpx solid rgba(148, 163, 184, 0.16);
+}
+
+.st-row {
+  display: flex;
+  align-items: center;
+  padding: 16rpx 4rpx;
+  border-bottom: 1rpx solid rgba(148, 163, 184, 0.08);
+  font-size: 23rpx;
+}
+
+.col-rank {
+  width: 52rpx;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.zone-bar {
+  position: absolute;
+  left: 0;
+  top: 4rpx;
+  bottom: 4rpx;
+  width: 6rpx;
+  border-radius: 4rpx;
+}
+
+.rank-txt {
+  font-weight: 800;
+  color: #cbd5e1;
+}
+
+.col-team {
+  flex: 1;
+  min-width: 0;
+}
+
+.team-cell {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.club-shield-sm {
+  width: 44rpx;
+  height: 44rpx;
+  font-size: 17rpx;
+}
+
+.team-text-wrap {
+  flex: 1;
+  min-width: 0;
+}
+
+.team-name-txt {
+  display: block;
+  font-weight: 800;
+  color: #f8fafc;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recent-dots {
+  display: flex;
+  gap: 4rpx;
+  margin-top: 2rpx;
+}
+
+.dot-W, .dot-D, .dot-L {
+  font-size: 16rpx;
+  padding: 0 5rpx;
+  border-radius: 4rpx;
+  font-weight: 700;
+}
+
+.dot-W {
+  background: rgba(16, 185, 129, 0.22);
+  color: #34d399;
+}
+
+.dot-D {
+  background: rgba(148, 163, 184, 0.2);
+  color: #cbd5e1;
+}
+
+.dot-L {
+  background: rgba(244, 63, 94, 0.2);
+  color: #fb7185;
+}
+
+.col-num {
+  width: 52rpx;
+  text-align: center;
+  color: #94a3b8;
+}
+
+.col-wdl {
+  width: 124rpx;
+  text-align: center;
+  color: #cbd5e1;
+  font-size: 21rpx;
+}
+
+.col-gd {
+  width: 68rpx;
+  text-align: center;
+  color: #94a3b8;
+}
+
+.col-pts {
+  width: 68rpx;
+  text-align: right;
+  padding-right: 6rpx;
+}
+
+.pts-strong {
+  font-weight: 900;
+  color: #fbbf24;
+  font-size: 26rpx;
+}
+
+/* 球员榜 */
+.leader-row {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  padding: 18rpx 6rpx;
+  border-bottom: 1rpx solid rgba(148, 163, 184, 0.1);
+}
+
+.ld-rank {
+  width: 44rpx;
+  text-align: center;
+  font-weight: 900;
+  color: #64748b;
+}
+
+.ld-top3 {
+  color: #fbbf24;
+  font-size: 30rpx;
+}
+
+.ld-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.ld-name {
+  display: block;
+  font-size: 26rpx;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.ld-club {
+  display: block;
+  font-size: 21rpx;
+  color: #94a3b8;
+}
+
+.ld-stats {
+  text-align: right;
+}
+
+.ld-main {
+  display: block;
+  font-size: 27rpx;
+  font-weight: 900;
+  color: #34d399;
+}
+
+.ld-sub {
+  display: block;
+  font-size: 20rpx;
+  color: #94a3b8;
+}
+
+/* 赛程卡片 */
+.match-card {
+  background: rgba(2, 6, 23, 0.55);
+  border: 1rpx solid rgba(148, 163, 184, 0.14);
+  border-radius: 20rpx;
+  padding: 18rpx 20rpx;
+  margin-bottom: 16rpx;
+}
+
+.mc-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 20rpx;
+  color: #94a3b8;
+  margin-bottom: 14rpx;
+}
+
+.mc-badges {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+}
+
+.xi-pill {
+  font-size: 18rpx;
+  font-weight: 800;
+  padding: 2rpx 10rpx;
+  border-radius: 8rpx;
+}
+
+.xi-pill-ok {
+  background: rgba(16, 185, 129, 0.22);
+  color: #6ee7b7;
+  border: 1rpx solid rgba(52, 211, 153, 0.45);
+}
+
+.xi-pill-warn {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fcd34d;
+  border: 1rpx solid rgba(251, 191, 36, 0.45);
+}
+
+.xi-pill-danger {
+  background: rgba(244, 63, 94, 0.25);
+  color: #fda4af;
+  border: 1rpx solid rgba(251, 113, 133, 0.5);
+}
+
+.mc-expand-hint {
+  font-size: 18rpx;
+  color: #64748b;
+  margin-top: 4rpx;
+}
+
+.mc-status {
+  padding: 2rpx 12rpx;
+  border-radius: 8rpx;
+  background: rgba(56, 189, 248, 0.15);
+  color: #7dd3fc;
+  font-weight: 700;
+}
+
+.mc-status-done {
+  background: rgba(148, 163, 184, 0.16);
+  color: #cbd5e1;
+}
+
+.mc-teams {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.mc-side {
+  width: 38%;
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.mc-home {
+  justify-content: flex-end;
+  text-align: right;
+}
+
+.mc-away {
+  justify-content: flex-start;
+  text-align: left;
+}
+
+.mc-team-name {
+  font-size: 25rpx;
+  font-weight: 800;
+  color: #f8fafc;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-score-box {
+  width: 24%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.mc-score {
+  font-size: 34rpx;
+  font-weight: 900;
+  color: #fbbf24;
+  line-height: 1.1;
+}
+
+.mc-vs {
+  font-size: 26rpx;
+  font-weight: 800;
+  color: #64748b;
+}
+
+.mc-ht {
+  font-size: 18rpx;
+  color: #64748b;
+  margin-top: 2rpx;
+}
+
+.mc-detail {
+  margin-top: 18rpx;
+  padding-top: 16rpx;
+  border-top: 1rpx solid rgba(148, 163, 184, 0.14);
+}
+
+.stat-bar-item {
+  margin-bottom: 12rpx;
+}
+
+.sb-nums {
+  display: flex;
+  justify-content: space-between;
+  font-size: 20rpx;
+  color: #cbd5e1;
+  margin-bottom: 4rpx;
+}
+
+.sb-title {
+  color: #94a3b8;
+}
+
+.sb-track {
+  height: 10rpx;
+  border-radius: 999rpx;
+  background: rgba(56, 189, 248, 0.35);
+  overflow: hidden;
+}
+
+.sb-fill-home {
+  height: 100%;
+  background: #f59e0b;
+}
+
+.events-list {
+  margin-top: 14rpx;
+  padding: 10rpx 14rpx;
+  border-radius: 12rpx;
+  background: rgba(15, 23, 42, 0.7);
+}
+
+.ev-row {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  padding: 6rpx 0;
+  font-size: 21rpx;
+}
+
+.ev-min {
+  width: 56rpx;
+  color: #fbbf24;
+  font-weight: 700;
+}
+
+.ev-tag {
+  font-size: 18rpx;
+  padding: 1rpx 8rpx;
+  border-radius: 6rpx;
+  font-weight: 700;
+}
+
+.ev-tag-goal, .ev-tag-penalty, .ev-tag-own_goal {
+  background: rgba(16, 185, 129, 0.22);
+  color: #34d399;
+}
+
+.ev-tag-yellow {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fbbf24;
+}
+
+.ev-tag-red {
+  background: rgba(244, 63, 94, 0.25);
+  color: #fb7185;
+}
+
+.ev-player {
+  color: #e2e8f0;
+  font-weight: 700;
+}
+
+.ev-assist {
+  color: #94a3b8;
+  font-size: 19rpx;
+}
+
+.mc-actions-row {
+  display: flex;
+  gap: 12rpx;
+  margin-top: 14rpx;
+}
+
+.jump-tactics-btn {
+  flex: 1;
+  text-align: center;
+  padding: 10rpx 0;
+  border-radius: 12rpx;
+  font-size: 21rpx;
+  font-weight: 700;
+  color: #a7f3d0;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1rpx solid rgba(52, 211, 153, 0.32);
+}
+
+/* 11v11 官方真实首发与 T-15m 终检面板 */
+.detail-tabs {
+  display: flex;
+  gap: 10rpx;
+  margin-bottom: 16rpx;
+}
+
+.d-tab {
+  flex: 1;
+  text-align: center;
+  padding: 10rpx 0;
+  border-radius: 12rpx;
+  font-size: 22rpx;
+  font-weight: 700;
+  color: #94a3b8;
+  background: rgba(15, 23, 42, 0.8);
+  border: 1rpx solid rgba(148, 163, 184, 0.16);
+}
+
+.d-tab-on {
+  color: #090d16;
+  background: linear-gradient(135deg, #fcd34d 0%, #f59e0b 100%);
+  border-color: #fbbf24;
+  font-weight: 900;
+}
+
+.lineup-loading {
+  padding: 28rpx 0;
+  text-align: center;
+  font-size: 22rpx;
+  color: #94a3b8;
+}
+
+.xi-status-box {
+  padding: 14rpx 16rpx;
+  border-radius: 14rpx;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1rpx solid rgba(148, 163, 184, 0.22);
+  margin-bottom: 14rpx;
+}
+
+.xi-box-confirmed {
+  background: rgba(6, 78, 59, 0.36);
+  border-color: rgba(52, 211, 153, 0.45);
+}
+
+.xi-status-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+
+.xi-headline {
+  font-size: 22rpx;
+  font-weight: 800;
+  color: #e2e8f0;
+  flex: 1;
+}
+
+.xi-box-confirmed .xi-headline {
+  color: #6ee7b7;
+}
+
+.xi-refresh-btn {
+  padding: 6rpx 16rpx;
+  border-radius: 10rpx;
+  font-size: 20rpx;
+  font-weight: 700;
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1rpx solid rgba(251, 191, 36, 0.38);
+  flex-shrink: 0;
+}
+
+.xi-hint {
+  display: block;
+  font-size: 19rpx;
+  color: #94a3b8;
+  margin-top: 6rpx;
+}
+
+.warmup-alert {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  padding: 10rpx 14rpx;
+  border-radius: 12rpx;
+  background: rgba(136, 19, 55, 0.45);
+  border: 1rpx solid rgba(251, 113, 133, 0.45);
+  margin-bottom: 14rpx;
+}
+
+.warmup-tag {
+  font-size: 18rpx;
+  font-weight: 900;
+  padding: 2rpx 10rpx;
+  border-radius: 6rpx;
+  background: #e11d48;
+  color: #ffffff;
+}
+
+.warmup-txt {
+  font-size: 20rpx;
+  color: #fecdd3;
+  font-weight: 700;
+}
+
+.rot-summary-grid {
+  display: flex;
+  gap: 12rpx;
+  margin-bottom: 14rpx;
+}
+
+.rot-col {
+  flex: 1;
+  min-width: 0;
+  padding: 12rpx;
+  border-radius: 14rpx;
+  background: rgba(15, 23, 42, 0.75);
+  border: 1rpx solid rgba(148, 163, 184, 0.14);
+}
+
+.rot-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4rpx;
+}
+
+.rot-team {
+  font-size: 22rpx;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.rot-fmt {
+  font-size: 19rpx;
+  font-weight: 800;
+  color: #34d399;
+}
+
+.rot-desc {
+  display: block;
+  font-size: 19rpx;
+  color: #94a3b8;
+  line-height: 1.45;
+}
+
+.xi-columns {
+  display: flex;
+  gap: 12rpx;
+  margin-bottom: 14rpx;
+}
+
+.xi-col {
+  flex: 1;
+  min-width: 0;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1rpx solid rgba(148, 163, 184, 0.14);
+  border-radius: 14rpx;
+  padding: 10rpx;
+}
+
+.xi-col-title {
+  font-size: 20rpx;
+  font-weight: 800;
+  color: #cbd5e1;
+  padding-bottom: 8rpx;
+  margin-bottom: 6rpx;
+  border-bottom: 1rpx solid rgba(148, 163, 184, 0.14);
+}
+
+.xi-player-row {
+  display: flex;
+  align-items: center;
+  gap: 6rpx;
+  padding: 6rpx 2rpx;
+  border-bottom: 1rpx solid rgba(148, 163, 184, 0.06);
+}
+
+.xi-ovr {
+  width: 38rpx;
+  text-align: center;
+  font-size: 20rpx;
+  font-weight: 900;
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.14);
+  border-radius: 6rpx;
+  flex-shrink: 0;
+}
+
+.xi-ovr-sky {
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.14);
+}
+
+.xi-pos {
+  width: 44rpx;
+  font-size: 18rpx;
+  color: #94a3b8;
+  flex-shrink: 0;
+}
+
+.xi-name {
+  flex: 1;
+  font-size: 21rpx;
+  font-weight: 700;
+  color: #f1f5f9;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xi-rot-tag {
+  font-size: 17rpx;
+  font-weight: 800;
+  padding: 0 6rpx;
+  border-radius: 6rpx;
+  background: rgba(56, 189, 248, 0.22);
+  color: #7dd3fc;
+}
+
+.xi-sub-out {
+  font-size: 17rpx;
+  color: #fb7185;
+}
+
+.bench-strip {
+  padding: 10rpx 12rpx;
+  border-radius: 12rpx;
+  background: rgba(15, 23, 42, 0.55);
+  margin-bottom: 10rpx;
+}
+
+.bench-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8rpx;
+  align-items: center;
+  margin-bottom: 6rpx;
+  font-size: 19rpx;
+}
+
+.bench-side-lbl {
+  color: #94a3b8;
+  font-weight: 700;
+}
+
+.bench-tag {
+  padding: 2rpx 10rpx;
+  border-radius: 8rpx;
+  background: rgba(30, 41, 59, 0.85);
+  color: #cbd5e1;
+}
+
+.bench-tag-in {
+  background: rgba(16, 185, 129, 0.2);
+  color: #6ee7b7;
+  border: 1rpx solid rgba(52, 211, 153, 0.35);
+}

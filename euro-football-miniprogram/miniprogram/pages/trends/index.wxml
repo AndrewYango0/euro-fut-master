@@ -1,0 +1,193 @@
+<view class="page-shell">
+  <!-- 顶部三大板块切换 -->
+  <view class="glass-panel subtab-panel">
+    <view class="main-tabs">
+      <view class="main-tab {{activeTab === 'stars' ? 'main-tab-active' : ''}}" data-tab="stars" bindtap="onSwitchTab">
+        月度之星殿堂
+      </view>
+      <view class="main-tab {{activeTab === 'boards' ? 'main-tab-active' : ''}}" data-tab="boards" bindtap="onSwitchTab">
+        动态涨跌榜单
+      </view>
+      <view class="main-tab {{activeTab === 'roster' ? 'main-tab-active' : ''}}" data-tab="roster" bindtap="onSwitchTab">
+        伤病停赛追踪
+      </view>
+    </view>
+
+    <!-- 联赛筛选条 -->
+    <scroll-view class="pill-scroll" scroll-x enable-flex>
+      <view class="pill-row">
+        <view
+          wx:for="{{leagues}}"
+          wx:key="id"
+          data-id="{{item.id}}"
+          bindtap="onSelectLeague"
+          class="pill-item {{activeLeague === item.id ? 'pill-item-active' : ''}}"
+        >
+          {{item.name}}
+        </view>
+      </view>
+    </scroll-view>
+  </view>
+
+  <view wx:if="{{loading}}" class="empty-box">正在加载月度风云数据...</view>
+
+  <!-- 板块一：月度之星与高光周选 -->
+  <block wx:elif="{{activeTab === 'stars'}}">
+    <view class="section-header">
+      <view class="section-title">
+        <view class="section-accent-dot"></view>
+        <text>{{activeMonth}} 月度最佳球员</text>
+      </view>
+      <text class="section-subtitle">紫金典藏特卡</text>
+    </view>
+
+    <view class="cards-grid" wx:if="{{starPlayers.length}}">
+      <view class="card-col" wx:for="{{starPlayers}}" wx:key="id">
+        <ability-card
+          card="{{item}}"
+          isFav="{{!!favMap[item.id]}}"
+          inPk="{{!!pkMap[item.id]}}"
+          bind:select="onOpenCard"
+          bind:togglefav="onToggleFav"
+          bind:togglepk="onTogglePk"
+        />
+      </view>
+    </view>
+
+    <view class="section-header mt-gap">
+      <view class="section-title">
+        <view class="section-accent-dot"></view>
+        <text>月度最佳主教练</text>
+      </view>
+      <text class="section-subtitle">执教高光</text>
+    </view>
+
+    <view class="cards-grid" wx:if="{{starCoaches.length}}">
+      <view class="card-col" wx:for="{{starCoaches}}" wx:key="id">
+        <ability-card
+          card="{{item}}"
+          isFav="{{!!favMap[item.id]}}"
+          inPk="{{!!pkMap[item.id]}}"
+          bind:select="onOpenCard"
+          bind:togglefav="onToggleFav"
+          bind:togglepk="onTogglePk"
+        />
+      </view>
+    </view>
+
+    <view class="section-header mt-gap">
+      <view class="section-title">
+        <view class="section-accent-dot"></view>
+        <text>月度高光状态阵容</text>
+      </view>
+      <text class="section-subtitle">黑金高光卡</text>
+    </view>
+
+    <view class="cards-grid" wx:if="{{inFormCards.length}}">
+      <view class="card-col" wx:for="{{inFormCards}}" wx:key="id">
+        <ability-card
+          card="{{item}}"
+          isFav="{{!!favMap[item.id]}}"
+          inPk="{{!!pkMap[item.id]}}"
+          bind:select="onOpenCard"
+          bind:togglefav="onToggleFav"
+          bind:togglepk="onTogglePk"
+        />
+      </view>
+    </view>
+  </block>
+
+  <!-- 板块二：能力涨跌与表现红榜 -->
+  <block wx:elif="{{activeTab === 'boards'}}">
+    <view class="glass-panel">
+      <view class="sub-switch-row">
+        <view class="sub-btn {{boardType === 'risers' ? 'sub-btn-on' : ''}}" data-type="risers" bindtap="onSwitchBoard">
+          能力飙升榜
+        </view>
+        <view class="sub-btn {{boardType === 'contributors' ? 'sub-btn-on' : ''}}" data-type="contributors" bindtap="onSwitchBoard">
+          参与进球榜
+        </view>
+        <view class="sub-btn {{boardType === 'coaches' ? 'sub-btn-on' : ''}}" data-type="coaches" bindtap="onSwitchBoard">
+          主帅执教榜
+        </view>
+      </view>
+
+      <view wx:if="{{!boardRows.length}}" class="empty-box">暂无榜单记录</view>
+
+      <view
+        class="rank-row"
+        wx:for="{{boardRows}}"
+        wx:key="id"
+        data-id="{{item.id}}"
+        bindtap="onOpenCard"
+      >
+        <view class="rank-idx {{item.rankNum <= 3 ? 'rank-top3' : ''}}">{{item.rankNum}}</view>
+        <view class="club-shield" style="background: {{item.clubColor}};">{{item.clubBadge}}</view>
+        <view class="rank-info">
+          <view class="rank-name-line">
+            <text class="rank-name">{{item.displayName}}</text>
+            <text class="rank-pos-tag">{{item.position}}</text>
+          </view>
+          <text class="rank-club">{{item.clubNameZh}} · {{item.leagueName}}</text>
+        </view>
+        <view class="rank-metric">
+          <text class="metric-main">{{item.metricMain}}</text>
+          <text class="metric-sub">{{item.metricSub}}</text>
+        </view>
+      </view>
+    </view>
+  </block>
+
+  <!-- 板块三：客观伤病复出时间表与累计红黄牌停赛雷达 -->
+  <block wx:else>
+    <view class="kpi-grid" wx:if="{{overview && overview.rosterIntelMeta}}">
+      <view class="kpi-box">
+        <text class="kpi-num text-rose">{{overview.rosterIntelMeta.totalInjured}}</text>
+        <text class="kpi-label">确认伤缺</text>
+      </view>
+      <view class="kpi-box">
+        <text class="kpi-num text-amber">{{overview.rosterIntelMeta.totalDoubtful}}</text>
+        <text class="kpi-label">出战存疑</text>
+      </view>
+      <view class="kpi-box">
+        <text class="kpi-num text-rose">{{overview.rosterIntelMeta.totalSuspended}}</text>
+        <text class="kpi-label">本轮停赛</text>
+      </view>
+      <view class="kpi-box">
+        <text class="kpi-num text-amber">{{overview.rosterIntelMeta.totalYellowWarning}}</text>
+        <text class="kpi-label">黄牌临界</text>
+      </view>
+    </view>
+
+    <view class="glass-panel">
+      <view class="sub-switch-row">
+        <view class="sub-btn {{rosterType === 'injury' ? 'sub-btn-on' : ''}}" data-type="injury" bindtap="onSwitchRoster">
+          伤病与复出时间表
+        </view>
+        <view class="sub-btn {{rosterType === 'suspension' ? 'sub-btn-on' : ''}}" data-type="suspension" bindtap="onSwitchRoster">
+          红黄牌与停赛预警
+        </view>
+      </view>
+
+      <view wx:if="{{!rosterRows.length}}" class="empty-box">当前筛选范围内暂无伤停球员</view>
+
+      <view
+        class="roster-item"
+        wx:for="{{rosterRows}}"
+        wx:key="id"
+        data-id="{{item.id}}"
+        bindtap="onOpenCard"
+      >
+        <view class="club-shield" style="background: {{item.clubColor}};">{{item.clubBadge}}</view>
+        <view class="roster-body">
+          <view class="roster-top">
+            <text class="rank-name">{{item.displayName}}</text>
+            <text class="rank-pos-tag">{{item.position}} · 总评 {{item.ovr}}</text>
+            <text class="tag-badge {{item.isCritical ? 'tag-down' : 'tag-warn'}}">{{item.badge}}</text>
+          </view>
+          <text class="roster-detail">{{item.clubNameZh}} · {{item.detail}}</text>
+        </view>
+      </view>
+    </view>
+  </block>
+</view>
