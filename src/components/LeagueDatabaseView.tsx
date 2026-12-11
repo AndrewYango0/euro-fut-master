@@ -18,10 +18,17 @@ import {
   MatchHubDataset,
   MatchItem,
 } from '../types/football';
+import {
+  LeagueDbPrefs,
+  LeagueDbSubTab,
+  PlayerBoardType,
+  StandingsScope,
+} from '../utils/userPreferences';
 
 interface LeagueDatabaseViewProps {
   hub: MatchHubDataset;
-  initialLeagueId?: LeagueId;
+  dbPrefs: LeagueDbPrefs;
+  onUpdateDbPrefs: (patch: Partial<LeagueDbPrefs>) => void;
   cards: FutCard[];
   favoriteClubIds: Set<string>;
   onToggleFavoriteClub: (clubId: string) => void;
@@ -30,9 +37,7 @@ interface LeagueDatabaseViewProps {
   onJumpToClub: (clubId: string) => void;
 }
 
-type DbSubTab = 'standings' | 'fixtures' | 'players' | 'deepStats';
-type StandingsScope = 'total' | 'home' | 'away';
-type PlayerBoardType = 'scorers' | 'assisters' | 'contributors' | 'discipline';
+type DbSubTab = LeagueDbSubTab;
 
 const LEAGUE_TABS: { id: LeagueId; name: string; en: string }[] = [
   { id: 'eng.1', name: '英超', en: 'Premier League' },
@@ -44,7 +49,8 @@ const LEAGUE_TABS: { id: LeagueId; name: string; en: string }[] = [
 
 export const LeagueDatabaseView: React.FC<LeagueDatabaseViewProps> = ({
   hub,
-  initialLeagueId,
+  dbPrefs,
+  onUpdateDbPrefs,
   cards,
   favoriteClubIds,
   onToggleFavoriteClub,
@@ -52,10 +58,15 @@ export const LeagueDatabaseView: React.FC<LeagueDatabaseViewProps> = ({
   onSelectCard,
   onJumpToClub,
 }) => {
-  const [selectedLeague, setSelectedLeague] = useState<LeagueId>(initialLeagueId || 'eng.1');
-  const [subTab, setSubTab] = useState<DbSubTab>('standings');
-  const [standingsScope, setStandingsScope] = useState<StandingsScope>('total');
-  const [playerBoard, setPlayerBoard] = useState<PlayerBoardType>('scorers');
+  const selectedLeague = dbPrefs.selectedLeague;
+  const subTab = dbPrefs.subTab;
+  const standingsScope = dbPrefs.standingsScope;
+  const playerBoard = dbPrefs.playerBoard;
+
+  const setSelectedLeague = (next: LeagueId) => onUpdateDbPrefs({ selectedLeague: next });
+  const setSubTab = (next: DbSubTab) => onUpdateDbPrefs({ subTab: next });
+  const setStandingsScope = (next: StandingsScope) => onUpdateDbPrefs({ standingsScope: next });
+  const setPlayerBoard = (next: PlayerBoardType) => onUpdateDbPrefs({ playerBoard: next });
 
   // Schedule filters (对标 liansai.500.com 轮次 + 单队/两队对阵查询)
   const [selectedRound, setSelectedRound] = useState<number | 'all'>('all');
@@ -63,13 +74,10 @@ export const LeagueDatabaseView: React.FC<LeagueDatabaseViewProps> = ({
   const [teamBFilter, setTeamBFilter] = useState<string>('all');
 
   useEffect(() => {
-    if (initialLeagueId) {
-      setSelectedLeague(initialLeagueId);
-      setSelectedRound('all');
-      setTeamAFilter('all');
-      setTeamBFilter('all');
-    }
-  }, [initialLeagueId]);
+    setSelectedRound('all');
+    setTeamAFilter('all');
+    setTeamBFilter('all');
+  }, [selectedLeague]);
 
   const cardById = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards]);
   const currentHub: LeagueHubData = hub.leagueHubs[selectedLeague];

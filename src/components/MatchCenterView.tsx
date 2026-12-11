@@ -28,6 +28,11 @@ import {
   SimMatchSelection,
   SimOutcomeCode,
 } from '../types/football';
+import {
+  MatchCenterPrefs,
+  MatchCenterStatusScope,
+  OddsViewMode,
+} from '../utils/userPreferences';
 
 interface MatchCenterViewProps {
   hub: MatchHubDataset;
@@ -37,6 +42,8 @@ interface MatchCenterViewProps {
   favoriteClubIds: Set<string>;
   simSelections: Record<string, SimMatchSelection>;
   scoreChangedIds: Set<string>;
+  matchCenterPrefs: MatchCenterPrefs;
+  onUpdatePrefs: (patch: Partial<MatchCenterPrefs>) => void;
   liveStatus: {
     loading: boolean;
     lastFetchedAt: string | null;
@@ -62,8 +69,7 @@ const ALL_LEAGUES: { id: LeagueId; name: string; short: string; badge: string }[
   { id: 'fra.1', name: '法甲', short: '法', badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/35' },
 ];
 
-type OddsViewMode = 'euro' | 'asian' | 'ou';
-type StatusScope = 'focus' | 'pre' | 'in' | 'post' | 'pinned';
+type StatusScope = MatchCenterStatusScope;
 
 const WEEKDAY_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 function formatDateHeader(dateBj: string): string {
@@ -80,6 +86,8 @@ export const MatchCenterView: React.FC<MatchCenterViewProps> = ({
   favoriteClubIds,
   simSelections,
   scoreChangedIds,
+  matchCenterPrefs,
+  onUpdatePrefs,
   liveStatus,
   onRefreshLive,
   onToggleAutoRefresh,
@@ -90,22 +98,33 @@ export const MatchCenterView: React.FC<MatchCenterViewProps> = ({
   onJumpToClub,
   onJumpToSimulator,
 }) => {
-  const [statusScope, setStatusScope] = useState<StatusScope>('focus');
-  const [selectedDate, setSelectedDate] = useState<string>('window');
-  const [activeLeagues, setActiveLeagues] = useState<Set<LeagueId>>(
-    () => new Set(ALL_LEAGUES.map((l) => l.id))
+  const statusScope = matchCenterPrefs.statusScope;
+  const activeLeagues = useMemo(
+    () => new Set<LeagueId>(matchCenterPrefs.activeLeagues),
+    [matchCenterPrefs.activeLeagues]
   );
   const [searchQuery, setSearchQuery] = useState('');
-  const [oddsMode, setOddsMode] = useState<OddsViewMode>('euro');
-  const [showRank, setShowRank] = useState(true);
-  const [showCards, setShowCards] = useState(true);
+  const oddsMode = matchCenterPrefs.oddsMode;
+  const showRank = matchCenterPrefs.showRank;
+  const showCards = matchCenterPrefs.showCards;
 
   // 500.com live.500.com row checkbox curation (保留选中 / 隐藏选中 / 显示全部)
   const [checkedRowIds, setCheckedRowIds] = useState<Set<string>>(() => new Set());
-  const [hiddenRowIds, setHiddenRowIds] = useState<Set<string>>(() => new Set());
+  const hiddenRowIds = useMemo(
+    () => new Set<string>(matchCenterPrefs.hiddenMatchIds),
+    [matchCenterPrefs.hiddenMatchIds]
+  );
 
   // Right sidebar mini standings tab
-  const [miniLeague, setMiniLeague] = useState<LeagueId>('eng.1');
+  const miniLeague = matchCenterPrefs.miniLeague;
+
+  const setSelectedDate = (next: string) => onUpdatePrefs({ selectedDate: next });
+  const setOddsMode = (next: OddsViewMode) => onUpdatePrefs({ oddsMode: next });
+  const setShowRank = (next: boolean) => onUpdatePrefs({ showRank: next });
+  const setShowCards = (next: boolean) => onUpdatePrefs({ showCards: next });
+  const setHiddenRowIds = (next: Set<string>) =>
+    onUpdatePrefs({ hiddenMatchIds: Array.from(next) });
+  const setMiniLeague = (next: LeagueId) => onUpdatePrefs({ miniLeague: next });
 
   const clubMap = useMemo(() => new Map(clubs.map((c) => [c.id, c])), [clubs]);
   const matchMap = useMemo(() => new Map(hub.matches.map((m) => [m.id, m])), [hub.matches]);
@@ -118,6 +137,13 @@ export const MatchCenterView: React.FC<MatchCenterViewProps> = ({
     }
     return Array.from(counts.entries()).sort((a, b) => b[0].localeCompare(a[0]));
   }, [hub.matches]);
+
+  // Safely fall back if persisted specific date is outside current hub dataset
+  const selectedDate = useMemo(() => {
+    const raw = matchCenterPrefs.selectedDate;
+    if (raw === 'window' || raw === 'all') return raw;
+    return dateCounts.some(([d]) => d === raw) ? raw : 'window';
+  }, [matchCenterPrefs.selectedDate, dateCounts]);
 
   // Focus window: [refDate - 4 days .. refDate + 8 days]
   const windowBounds = useMemo(() => {
@@ -256,23 +282,24 @@ export const MatchCenterView: React.FC<MatchCenterViewProps> = ({
   }, [visibleMatches, pinnedIds]);
 
   const toggleLeague = (lid: LeagueId) => {
-    setActiveLeagues((prev) => {
-      const next = new Set(prev);
-      if (next.has(lid)) next.delete(lid);
-      else next.add(lid);
-      return next;
-    });
+    const next = new Set(activeLeagues);
+    if (next.has(lid)) next.delete(lid);
+    else next.add(lid);
+    if (next.size === 0) return; // keep at least one league visible
+    onUpdatePrefs({ activeLeagues: Array.from(next) });
   };
 
-  const selectAllLeagues = () => setActiveLeagues(new Set(ALL_LEAGUES.map((l) => l.id)));
-  const invertLeagues = () =>
-    setActiveLeagues((prev) => {
-      const next = new Set<LeagueId>();
-      for (const l of ALL_LEAGUES) {
-        if (!prev.has(l.id)) next.add(l.id);
-      }
-      return next.size > 0 ? next : new Set(ALL_LEAGUES.map((l) => l.id));
+  const selectAllLeagues = () =>
+    onUpdatePrefs({ activeLeagues: ALL_LEAGUES.map((l) => l.id) });
+  const invertLeagues = () => {
+    const next: LeagueId[] = [];
+    for (const l of ALL_LEAGUES) {
+      if (!activeLeagues.has(l.id)) next.push(l.id);
+    }
+    onUpdatePrefs({
+      activeLeagues: next.length > 0 ? next : ALL_LEAGUES.map((l) => l.id),
     });
+  };
 
   const toggleRowCheck = (id: string) => {
     setCheckedRowIds((prev) => {
@@ -537,12 +564,14 @@ export const MatchCenterView: React.FC<MatchCenterViewProps> = ({
                     key={tab.id}
                     type="button"
                     onClick={() => {
-                      setStatusScope(tab.id as StatusScope);
-                      if (tab.id !== 'focus' && selectedDate === 'window') {
-                        setSelectedDate('all');
-                      } else if (tab.id === 'focus') {
-                        setSelectedDate('window');
-                      }
+                      const nextScope = tab.id as StatusScope;
+                      const nextDate =
+                        tab.id !== 'focus' && selectedDate === 'window'
+                          ? 'all'
+                          : tab.id === 'focus'
+                          ? 'window'
+                          : selectedDate;
+                      onUpdatePrefs({ statusScope: nextScope, selectedDate: nextDate });
                     }}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                       statusScope === tab.id

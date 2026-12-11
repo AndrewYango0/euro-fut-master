@@ -3,6 +3,7 @@ import {
   BarChart3,
   Calculator,
   Calendar,
+  Cloud,
   Compass,
   Database,
   GitCompare,
@@ -18,6 +19,7 @@ import {
   Trophy,
   X,
 } from 'lucide-react';
+import { BackupSyncModal } from './components/BackupSyncModal';
 import { CardDetailModal } from './components/CardDetailModal';
 import { ComparePkView } from './components/ComparePkView';
 import { ComplianceFooter } from './components/ComplianceFooter';
@@ -38,25 +40,13 @@ import {
   MatchHubDataset,
   MatchItem,
   MonthlyDataset,
-  SimMatchSelection,
-  SimOutcomeCode,
 } from './types/football';
+import { useCloudSync } from './utils/cloudSync';
 import { fetchLiveEspnUpdatesForDates } from './utils/liveScoreService';
-import { useUserPreferences } from './utils/userPreferences';
-
-type ActiveTab =
-  | 'matches'
-  | 'leagues'
-  | 'simulator'
-  | 'weekly'
-  | 'explorer'
-  | 'trends'
-  | 'tactics'
-  | 'pk';
+import { ActiveTab, useUserPreferences } from './utils/userPreferences';
 
 export const App: React.FC = () => {
   const [indexData, setIndexData] = useState<DatasetIndex | null>(null);
-  const [selectedMonth, setSelectedMonth] = useState<string>('');
   const [datasetCache, setDatasetCache] = useState<Record<string, MonthlyDataset>>({});
   const [matchHub, setMatchHub] = useState<MatchHubDataset | null>(null);
   const [livePatches, setLivePatches] = useState<Map<string, Partial<MatchItem>>>(
@@ -67,12 +57,10 @@ export const App: React.FC = () => {
     loading: boolean;
     lastFetchedAt: string | null;
     online: boolean | null;
-    autoRefresh: boolean;
   }>({
     loading: false,
     lastFetchedAt: null,
     online: null,
-    autoRefresh: true,
   });
   const lastLiveFetchTsRef = useRef<number>(0);
   const initialCalibratedRef = useRef<boolean>(false);
@@ -80,28 +68,69 @@ export const App: React.FC = () => {
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Portal Navigation State (defaults to Match Portal per design alignment)
-  const [activeTab, setActiveTab] = useState<ActiveTab>('matches');
-  const [targetLeagueId, setTargetLeagueId] = useState<LeagueId>('eng.1');
-  const [simulatorSubTab, setSimulatorSubTab] = useState<'ai' | 'slip' | 'calendar'>('ai');
-
-  // Modals & Selection States
+  // Modals (transient UI overlays)
   const [activeMatchId, setActiveMatchId] = useState<string | null>(null);
   const [activeCard, setActiveCard] = useState<FutCard | null>(null);
-  const [comparedIds, setComparedIds] = useState<string[]>([]);
-  const [simSelections, setSimSelections] = useState<Record<string, SimMatchSelection>>({});
-  const [targetClubId, setTargetClubId] = useState<string | null>(null);
   const [showPipelineModal, setShowPipelineModal] = useState<boolean>(false);
+  const [showBackupModal, setShowBackupModal] = useState<boolean>(false);
 
   const {
     prefs,
+    localMutationVersion,
     toggleThemeMode,
     togglePinnedMatch,
     toggleFavoriteClub,
     toggleFavoriteCard,
     saveSimSlip,
     deleteSimSlip,
+    setActiveTab,
+    setSelectedMonth,
+    toggleAutoRefreshLive,
+    toggleCompareCard,
+    removeComparedCard,
+    setComparedCardIds,
+    clearComparedCards,
+    toggleSimOutcome,
+    toggleSimBanker,
+    importSimSelections,
+    clearSimSelections,
+    updateSimSettings,
+    updateMatchCenterPrefs,
+    setTickerScope,
+    updateTacticalBoardPrefs,
+    updateLeagueDbPrefs,
+    applyExternalPrefs,
+    resetAllPrefs,
   } = useUserPreferences();
+
+  const {
+    config: cloudConfig,
+    isConnected: isCloudConnected,
+    syncState: cloudSyncState,
+    connectAndSync,
+    syncNow,
+    setAutoSync,
+    disconnect,
+  } = useCloudSync({
+    prefs,
+    localMutationVersion,
+    applyExternalPrefs,
+  });
+
+  const activeTab = prefs.activeTab;
+  const comparedIds = prefs.comparedCardIds;
+  const simSelections = prefs.simSelections;
+
+  const effectiveMonth = useMemo(() => {
+    if (!indexData) return '';
+    if (
+      prefs.selectedMonth &&
+      indexData.availableMonths.some((m) => m.month === prefs.selectedMonth)
+    ) {
+      return prefs.selectedMonth;
+    }
+    return indexData.latestMonth || indexData.availableMonths[0]?.month || '';
+  }, [indexData, prefs.selectedMonth]);
 
   const pinnedIdSet = useMemo(() => new Set(prefs.pinnedMatchIds), [prefs.pinnedMatchIds]);
   const favoriteClubIdSet = useMemo(
@@ -127,8 +156,6 @@ export const App: React.FC = () => {
         const idx: DatasetIndex = await idxRes.json();
         if (cancelled) return;
         setIndexData(idx);
-        const initial = idx.latestMonth || idx.availableMonths[0]?.month || '';
-        setSelectedMonth(initial);
 
         if (hubRes && hubRes.ok) {
           const hubJson: MatchHubDataset = await hubRes.json();
@@ -146,10 +173,10 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Load monthly FIFA cards dataset whenever selectedMonth changes
+  // Load monthly FIFA cards dataset whenever effectiveMonth changes
   useEffect(() => {
-    if (!selectedMonth) return;
-    if (datasetCache[selectedMonth]) {
+    if (!effectiveMonth) return;
+    if (datasetCache[effectiveMonth]) {
       setLoading(false);
       return;
     }
@@ -157,11 +184,11 @@ export const App: React.FC = () => {
     (async () => {
       try {
         setLoading(true);
-        const res = await fetch(`./data/months/${selectedMonth}.json`);
-        if (!res.ok) throw new Error(`无法加载 ${selectedMonth} 月刊数据`);
+        const res = await fetch(`./data/months/${effectiveMonth}.json`);
+        if (!res.ok) throw new Error(`无法加载 ${effectiveMonth} 月刊数据`);
         const ds: MonthlyDataset = await res.json();
         if (cancelled) return;
-        setDatasetCache((prev) => ({ ...prev, [selectedMonth]: ds }));
+        setDatasetCache((prev) => ({ ...prev, [effectiveMonth]: ds }));
         setError(null);
       } catch (err) {
         if (!cancelled) {
@@ -174,9 +201,9 @@ export const App: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [selectedMonth, datasetCache]);
+  }, [effectiveMonth, datasetCache]);
 
-  const currentDataset = selectedMonth ? datasetCache[selectedMonth] : null;
+  const currentDataset = effectiveMonth ? datasetCache[effectiveMonth] : null;
 
   // Merge static matchHub matches with any live ESPN updates
   const mergedMatches = useMemo(() => {
@@ -246,7 +273,7 @@ export const App: React.FC = () => {
 
   // 2. Smart Adaptive Polling: 45s when any match is live ('in'), 15m standby + visibility wakeup otherwise
   useEffect(() => {
-    if (!liveStatus.autoRefresh || !matchHub) return;
+    if (!prefs.autoRefreshLive || !matchHub) return;
     const intervalMs = inProgressCount > 0 ? 45_000 : 15 * 60_000;
     const timer = window.setInterval(handleRefreshLiveScores, intervalMs);
 
@@ -264,7 +291,7 @@ export const App: React.FC = () => {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [liveStatus.autoRefresh, matchHub, inProgressCount, handleRefreshLiveScores]);
+  }, [prefs.autoRefreshLive, matchHub, inProgressCount, handleRefreshLiveScores]);
 
   const activeMatch = useMemo(
     () =>
@@ -284,69 +311,28 @@ export const App: React.FC = () => {
     [simSelections]
   );
 
-  const handleToggleSimOutcome = useCallback((matchId: string, code: SimOutcomeCode) => {
-    setSimSelections((prev) => {
-      const cur = prev[matchId] || { matchId, outcomes: [], isBanker: false };
-      const exists = cur.outcomes.includes(code);
-      const nextOutcomes = exists
-        ? cur.outcomes.filter((c) => c !== code)
-        : [...cur.outcomes, code].sort((a, b) => b.localeCompare(a));
-      const next = { ...prev };
-      if (nextOutcomes.length === 0) {
-        delete next[matchId];
-      } else {
-        next[matchId] = { ...cur, outcomes: nextOutcomes };
-      }
-      return next;
-    });
-  }, []);
-
-  const handleToggleSimBanker = useCallback((matchId: string) => {
-    setSimSelections((prev) => {
-      const cur = prev[matchId];
-      if (!cur) return prev;
-      return {
-        ...prev,
-        [matchId]: { ...cur, isBanker: !cur.isBanker },
-      };
-    });
-  }, []);
-
-  const handleImportSimSelections = useCallback((items: SimMatchSelection[]) => {
-    const next: Record<string, SimMatchSelection> = {};
-    for (const item of items) {
-      if (item.outcomes.length > 0) {
-        next[item.matchId] = item;
-      }
-    }
-    setSimSelections(next);
-  }, []);
-
   const handleCompareToggle = (card: FutCard, e?: React.MouseEvent) => {
     e?.stopPropagation();
-    setComparedIds((prev) => {
-      if (prev.includes(card.id)) {
-        return prev.filter((id) => id !== card.id);
-      }
-      if (prev.length >= 3) {
-        return [...prev.slice(1), card.id];
-      }
-      return [...prev, card.id];
-    });
+    toggleCompareCard(card.id);
   };
 
   const handleJumpToClub = (clubId: string) => {
-    setTargetClubId(clubId);
+    const club = currentDataset?.clubs.find((c) => c.id === clubId);
+    updateTacticalBoardPrefs({
+      selectedClubId: clubId,
+      ...(club ? { selectedLeague: club.leagueId } : {}),
+      overrideFormation: null,
+    });
     setActiveTab('tactics');
   };
 
   const handleJumpToLeague = (leagueId: LeagueId) => {
-    setTargetLeagueId(leagueId);
+    updateLeagueDbPrefs({ selectedLeague: leagueId });
     setActiveTab('leagues');
   };
 
   const handleJumpToSimulator = (subTab: 'ai' | 'slip' | 'calendar' = 'ai') => {
-    setSimulatorSubTab(subTab);
+    updateSimSettings({ subTab });
     setActiveTab('simulator');
   };
 
@@ -432,7 +418,7 @@ export const App: React.FC = () => {
                 <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900 border border-amber-400/40">
                   <Calendar className="w-3.5 h-3.5 text-amber-400 hidden sm:block" />
                   <select
-                    value={selectedMonth}
+                    value={effectiveMonth}
                     onChange={(e) => setSelectedMonth(e.target.value)}
                     className="bg-transparent text-xs font-extrabold text-amber-300 focus:outline-none cursor-pointer"
                   >
@@ -444,6 +430,46 @@ export const App: React.FC = () => {
                   </select>
                 </div>
               )}
+
+              <button
+                type="button"
+                onClick={() => setShowBackupModal(true)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                  cloudSyncState.status === 'error'
+                    ? 'bg-rose-950/50 border-rose-500/50 text-rose-300 hover:bg-rose-950/80'
+                    : isCloudConnected
+                    ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300 hover:bg-emerald-950/60'
+                    : 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-200'
+                }`}
+                title={
+                  isCloudConnected
+                    ? `已连接 GitHub Gist 私有云同步${
+                        cloudConfig.lastSyncedAt ? ` · 最近同步 ${cloudConfig.lastSyncedAt}` : ''
+                      }`
+                    : '本地导入/导出备份 & GitHub Gist 私有云同步'
+                }
+              >
+                {cloudSyncState.status === 'syncing' ? (
+                  <Loader2 className="w-3.5 h-3.5 text-sky-400 animate-spin" />
+                ) : (
+                  <Cloud
+                    className={`w-3.5 h-3.5 ${
+                      cloudSyncState.status === 'error'
+                        ? 'text-rose-400'
+                        : isCloudConnected
+                        ? 'text-emerald-400'
+                        : 'text-sky-400'
+                    }`}
+                  />
+                )}
+                <span>
+                  {cloudSyncState.status === 'syncing'
+                    ? '同步中…'
+                    : isCloudConnected
+                    ? '云同步'
+                    : '备份/同步'}
+                </span>
+              </button>
 
               <button
                 type="button"
@@ -506,6 +532,8 @@ export const App: React.FC = () => {
           pinnedIds={pinnedIdSet}
           scoreChangedIds={scoreChangedIds}
           referenceDateBj={referenceDateBj}
+          scope={prefs.tickerScope}
+          onChangeScope={setTickerScope}
           onSelectMatch={(m) => setActiveMatchId(m.id)}
         />
       )}
@@ -589,13 +617,17 @@ export const App: React.FC = () => {
                 favoriteClubIds={favoriteClubIdSet}
                 simSelections={simSelections}
                 scoreChangedIds={scoreChangedIds}
-                liveStatus={{ ...liveStatus, inProgressCount }}
+                matchCenterPrefs={prefs.matchCenter}
+                onUpdatePrefs={updateMatchCenterPrefs}
+                liveStatus={{
+                  ...liveStatus,
+                  autoRefresh: prefs.autoRefreshLive,
+                  inProgressCount,
+                }}
                 onRefreshLive={handleRefreshLiveScores}
-                onToggleAutoRefresh={() =>
-                  setLiveStatus((prev) => ({ ...prev, autoRefresh: !prev.autoRefresh }))
-                }
+                onToggleAutoRefresh={toggleAutoRefreshLive}
                 onTogglePin={togglePinnedMatch}
-                onToggleSimOutcome={handleToggleSimOutcome}
+                onToggleSimOutcome={toggleSimOutcome}
                 onSelectMatch={(m) => setActiveMatchId(m.id)}
                 onJumpToLeague={handleJumpToLeague}
                 onJumpToClub={handleJumpToClub}
@@ -606,7 +638,8 @@ export const App: React.FC = () => {
             {activeTab === 'leagues' && mergedHub && (
               <LeagueDatabaseView
                 hub={mergedHub}
-                initialLeagueId={targetLeagueId}
+                dbPrefs={prefs.leagueDb}
+                onUpdateDbPrefs={updateLeagueDbPrefs}
                 cards={currentDataset.cards}
                 favoriteClubIds={favoriteClubIdSet}
                 onToggleFavoriteClub={toggleFavoriteClub}
@@ -619,13 +652,14 @@ export const App: React.FC = () => {
             {activeTab === 'simulator' && mergedHub && (
               <PredictionSimulatorView
                 hub={mergedHub}
-                initialSubTab={simulatorSubTab}
+                simSettings={prefs.simSettings}
+                onUpdateSimSettings={updateSimSettings}
                 simSelections={simSelections}
                 savedSlips={prefs.savedSlips}
-                onToggleSimOutcome={handleToggleSimOutcome}
-                onToggleSimBanker={handleToggleSimBanker}
-                onImportSelections={handleImportSimSelections}
-                onClearSimSelections={() => setSimSelections({})}
+                onToggleSimOutcome={toggleSimOutcome}
+                onToggleSimBanker={toggleSimBanker}
+                onImportSelections={importSimSelections}
+                onClearSimSelections={clearSimSelections}
                 onSaveSlip={saveSimSlip}
                 onDeleteSlip={deleteSimSlip}
                 onSelectMatch={(m) => setActiveMatchId(m.id)}
@@ -673,7 +707,8 @@ export const App: React.FC = () => {
                 cards={currentDataset.cards}
                 clubs={currentDataset.clubs}
                 leagues={currentDataset.leagues}
-                initialClubId={targetClubId}
+                boardPrefs={prefs.tacticalBoard}
+                onUpdateBoardPrefs={updateTacticalBoardPrefs}
                 onSelectCard={setActiveCard}
                 onCompareToggle={handleCompareToggle}
                 comparedIds={comparedIdSet}
@@ -689,11 +724,9 @@ export const App: React.FC = () => {
                 allCards={currentDataset.cards}
                 comparedCards={comparedCards}
                 onAddCard={(c) => handleCompareToggle(c)}
-                onRemoveCard={(id) =>
-                  setComparedIds((prev) => prev.filter((item) => item !== id))
-                }
-                onClearAll={() => setComparedIds([])}
-                onSetCards={(list) => setComparedIds(list.slice(0, 3).map((c) => c.id))}
+                onRemoveCard={removeComparedCard}
+                onClearAll={clearComparedCards}
+                onSetCards={(list) => setComparedCardIds(list.slice(0, 3).map((c) => c.id))}
                 onSelectCard={setActiveCard}
               />
             )}
@@ -720,7 +753,7 @@ export const App: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => setSimSelections({})}
+            onClick={clearSimSelections}
             className="p-1 text-slate-400 hover:text-rose-400 cursor-pointer"
             title="清空已选场次"
           >
@@ -742,9 +775,7 @@ export const App: React.FC = () => {
                 <strong className="text-amber-300 font-fut">{c.ovr}</strong>
                 <button
                   type="button"
-                  onClick={() =>
-                    setComparedIds((prev) => prev.filter((id) => id !== c.id))
-                  }
+                  onClick={() => removeComparedCard(c.id)}
                   className="text-slate-400 hover:text-rose-400 ml-0.5 cursor-pointer"
                 >
                   <X className="w-3 h-3" />
@@ -776,11 +807,11 @@ export const App: React.FC = () => {
           selectedSimOutcomes={activeMatch ? simSelections[activeMatch.id]?.outcomes || [] : []}
           onClose={() => setActiveMatchId(null)}
           onTogglePin={togglePinnedMatch}
-          onToggleSimOutcome={handleToggleSimOutcome}
+          onToggleSimOutcome={toggleSimOutcome}
           onSelectCard={(c) => setActiveCard(c)}
           onJumpToClub={handleJumpToClub}
           onSendToPk={(list) => {
-            setComparedIds(list.slice(0, 3).map((c) => c.id));
+            setComparedCardIds(list.slice(0, 3).map((c) => c.id));
             setActiveTab('pk');
           }}
         />
@@ -797,6 +828,22 @@ export const App: React.FC = () => {
         nextClubMatch={activeCardNextMatch}
         onSelectMatch={(m) => setActiveMatchId(m.id)}
         onSelectClub={handleJumpToClub}
+      />
+
+      {/* Backup Export/Import & GitHub Gist Private Cloud Sync Modal */}
+      <BackupSyncModal
+        open={showBackupModal}
+        onClose={() => setShowBackupModal(false)}
+        prefs={prefs}
+        onApplyImport={(incoming, mode) => applyExternalPrefs(incoming, mode, 'local_import')}
+        onResetPrefs={resetAllPrefs}
+        cloudConfig={cloudConfig}
+        isCloudConnected={isCloudConnected}
+        cloudSyncState={cloudSyncState}
+        onConnectCloud={connectAndSync}
+        onSyncCloudNow={(dir) => syncNow(dir)}
+        onToggleAutoSync={setAutoSync}
+        onDisconnectCloud={disconnect}
       />
 
       {/* Pipeline Info Modal */}

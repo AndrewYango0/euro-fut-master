@@ -1,12 +1,15 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef } from 'react';
 import { ChevronLeft, ChevronRight, Flame, Radio, Star } from 'lucide-react';
 import { LeagueId, MatchItem } from '../types/football';
+import { TickerScope } from '../utils/userPreferences';
 
 interface LiveMatchTickerProps {
   matches: MatchItem[];
   pinnedIds: Set<string>;
   scoreChangedIds: Set<string>;
   referenceDateBj: string;
+  scope: TickerScope;
+  onChangeScope: (scope: TickerScope) => void;
   onSelectMatch: (match: MatchItem) => void;
 }
 
@@ -23,9 +26,10 @@ export const LiveMatchTicker: React.FC<LiveMatchTickerProps> = ({
   pinnedIds,
   scoreChangedIds,
   referenceDateBj,
+  scope,
+  onChangeScope,
   onSelectMatch,
 }) => {
-  const [scope, setScope] = useState<'featured' | 'pinned' | LeagueId>('featured');
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const tickerMatches = useMemo(() => {
@@ -78,7 +82,7 @@ export const LiveMatchTicker: React.FC<LiveMatchTickerProps> = ({
           </span>
           <select
             value={scope}
-            onChange={(e) => setScope(e.target.value as any)}
+            onChange={(e) => onChangeScope(e.target.value as TickerScope)}
             className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700/90 text-xs font-bold text-slate-200 focus:outline-none focus:border-amber-400 cursor-pointer"
           >
             <option value="featured">五大联赛焦点</option>

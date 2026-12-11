@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Ban,
@@ -15,13 +15,15 @@ import {
   Users,
 } from 'lucide-react';
 import { ClubSummary, FutCard, LeagueId, LeagueSummary, MatchItem } from '../types/football';
+import { TacticalBoardPrefs } from '../utils/userPreferences';
 import { FutCardView } from './FutCardView';
 
 interface TacticalBoardViewProps {
   cards: FutCard[];
   clubs: ClubSummary[];
   leagues: LeagueSummary[];
-  initialClubId?: string | null;
+  boardPrefs: TacticalBoardPrefs;
+  onUpdateBoardPrefs: (patch: Partial<TacticalBoardPrefs>) => void;
   onSelectCard: (card: FutCard) => void;
   onCompareToggle: (card: FutCard, e: React.MouseEvent) => void;
   comparedIds: Set<string>;
@@ -176,7 +178,8 @@ export const TacticalBoardView: React.FC<TacticalBoardViewProps> = ({
   cards,
   clubs,
   leagues,
-  initialClubId,
+  boardPrefs,
+  onUpdateBoardPrefs,
   onSelectCard,
   onCompareToggle,
   comparedIds,
@@ -186,31 +189,21 @@ export const TacticalBoardView: React.FC<TacticalBoardViewProps> = ({
   onSelectMatch,
 }) => {
   const defaultClub = useMemo(() => {
-    if (initialClubId) {
-      const found = clubs.find((c) => c.id === initialClubId);
+    if (boardPrefs.selectedClubId) {
+      const found = clubs.find((c) => c.id === boardPrefs.selectedClubId);
       if (found) return found;
     }
     return [...clubs].sort((a, b) => b.avgSquadOvr - a.avgSquadOvr)[0] || clubs[0];
-  }, [clubs, initialClubId]);
+  }, [clubs, boardPrefs.selectedClubId]);
 
-  const [selectedLeague, setSelectedLeague] = useState<LeagueId>(
-    defaultClub?.leagueId || 'eng.1'
-  );
-  const [selectedClubId, setSelectedClubId] = useState<string>(defaultClub?.id || '');
+  const selectedLeague: LeagueId = boardPrefs.selectedClubId
+    ? defaultClub?.leagueId || boardPrefs.selectedLeague
+    : boardPrefs.selectedLeague;
+  const selectedClubId = boardPrefs.selectedClubId || defaultClub?.id || '';
+  const overrideFormation = boardPrefs.overrideFormation;
+  const excludeUnavailable = boardPrefs.excludeUnavailable;
+
   const [clubSearch, setClubSearch] = useState('');
-  const [overrideFormation, setOverrideFormation] = useState<string | null>(null);
-  const [excludeUnavailable, setExcludeUnavailable] = useState<boolean>(true);
-
-  useEffect(() => {
-    if (initialClubId) {
-      const target = clubs.find((c) => c.id === initialClubId);
-      if (target) {
-        setSelectedLeague(target.leagueId);
-        setSelectedClubId(target.id);
-        setOverrideFormation(null);
-      }
-    }
-  }, [initialClubId, clubs]);
 
   const leagueClubs = useMemo(() => {
     const q = clubSearch.trim().toLowerCase();
@@ -332,15 +325,15 @@ export const TacticalBoardView: React.FC<TacticalBoardViewProps> = ({
               key={lg.id}
               type="button"
               onClick={() => {
-                setSelectedLeague(lg.id);
                 setClubSearch('');
                 const firstInLg = clubs
                   .filter((c) => c.leagueId === lg.id)
                   .sort((a, b) => a.rank - b.rank)[0];
-                if (firstInLg) {
-                  setSelectedClubId(firstInLg.id);
-                  setOverrideFormation(null);
-                }
+                onUpdateBoardPrefs({
+                  selectedLeague: lg.id,
+                  selectedClubId: firstInLg ? firstInLg.id : null,
+                  overrideFormation: null,
+                });
               }}
               className={`flex-1 px-2 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                 selectedLeague === lg.id && !clubSearch
@@ -372,9 +365,11 @@ export const TacticalBoardView: React.FC<TacticalBoardViewProps> = ({
                 key={club.id}
                 type="button"
                 onClick={() => {
-                  setSelectedClubId(club.id);
-                  setSelectedLeague(club.leagueId);
-                  setOverrideFormation(null);
+                  onUpdateBoardPrefs({
+                    selectedClubId: club.id,
+                    selectedLeague: club.leagueId,
+                    overrideFormation: null,
+                  });
                 }}
                 className={`w-full flex items-center justify-between p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                   isSel
@@ -688,7 +683,7 @@ export const TacticalBoardView: React.FC<TacticalBoardViewProps> = ({
                 {overrideFormation && (
                   <button
                     type="button"
-                    onClick={() => setOverrideFormation(null)}
+                    onClick={() => onUpdateBoardPrefs({ overrideFormation: null })}
                     className="text-[11px] text-amber-400 hover:underline cursor-pointer"
                   >
                     恢复主帅默认 ({clubCoach?.formation})
@@ -700,7 +695,7 @@ export const TacticalBoardView: React.FC<TacticalBoardViewProps> = ({
                   <button
                     key={fmt}
                     type="button"
-                    onClick={() => setOverrideFormation(fmt)}
+                    onClick={() => onUpdateBoardPrefs({ overrideFormation: fmt })}
                     className={`py-1.5 rounded-lg text-[11px] font-fut-cond font-bold border transition-all cursor-pointer ${
                       activeFormation === fmt
                         ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
@@ -782,7 +777,9 @@ export const TacticalBoardView: React.FC<TacticalBoardViewProps> = ({
               </span>
               <button
                 type="button"
-                onClick={() => setExcludeUnavailable((v) => !v)}
+                onClick={() =>
+                  onUpdateBoardPrefs({ excludeUnavailable: !excludeUnavailable })
+                }
                 className={`px-3 py-1 rounded-full backdrop-blur text-[11px] font-bold border transition-colors cursor-pointer ${
                   excludeUnavailable
                     ? 'bg-emerald-500/25 border-emerald-400/50 text-emerald-200 hover:bg-emerald-500/35'

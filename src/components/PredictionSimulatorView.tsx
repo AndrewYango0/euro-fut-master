@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   BookmarkCheck,
   Calculator,
@@ -27,10 +27,12 @@ import {
   evaluateSavedSlip,
   getMatchEuroOddsMap,
 } from '../utils/parlayCalculator';
+import { SimSettingsPrefs, SimSubTab } from '../utils/userPreferences';
 
 interface PredictionSimulatorViewProps {
   hub: MatchHubDataset;
-  initialSubTab?: 'ai' | 'slip' | 'calendar';
+  simSettings: SimSettingsPrefs;
+  onUpdateSimSettings: (patch: Partial<SimSettingsPrefs>) => void;
   simSelections: Record<string, SimMatchSelection>;
   savedSlips: SavedSimSlip[];
   onToggleSimOutcome: (matchId: string, code: SimOutcomeCode) => void;
@@ -44,7 +46,8 @@ interface PredictionSimulatorViewProps {
 
 export const PredictionSimulatorView: React.FC<PredictionSimulatorViewProps> = ({
   hub,
-  initialSubTab = 'ai',
+  simSettings,
+  onUpdateSimSettings,
   simSelections,
   savedSlips,
   onToggleSimOutcome,
@@ -55,20 +58,24 @@ export const PredictionSimulatorView: React.FC<PredictionSimulatorViewProps> = (
   onDeleteSlip,
   onSelectMatch,
 }) => {
-  const [subTab, setSubTab] = useState<'ai' | 'slip' | 'calendar'>(initialSubTab);
-  const [slipPoolScope, setSlipPoolScope] = useState<'pre' | 'recent_post'>('pre');
-  const [leagueFilter, setLeagueFilter] = useState<'all' | LeagueId>('all');
-  const [passTypes, setPassTypes] = useState<number[]>([2]);
-  const [multiplier, setMultiplier] = useState<number>(1);
+  const subTab = simSettings.subTab;
+  const slipPoolScope = simSettings.slipPoolScope;
+  const leagueFilter = simSettings.leagueFilter;
+  const passTypes = simSettings.passTypes;
+  const multiplier = simSettings.multiplier;
+
+  const setSubTab = (next: SimSubTab) => onUpdateSimSettings({ subTab: next });
+  const setSlipPoolScope = (next: 'pre' | 'recent_post') =>
+    onUpdateSimSettings({ slipPoolScope: next });
+  const setLeagueFilter = (next: 'all' | LeagueId) =>
+    onUpdateSimSettings({ leagueFilter: next });
+  const setMultiplier = (next: number) => onUpdateSimSettings({ multiplier: next });
+
   const [saveToast, setSaveToast] = useState<string | null>(null);
 
   // Calendar month & selected day
   const [calMonth, setCalMonth] = useState<string>('2026-12');
   const [selectedCalDate, setSelectedCalDate] = useState<string>('2026-12-12');
-
-  useEffect(() => {
-    setSubTab(initialSubTab);
-  }, [initialSubTab]);
 
   const matchMap = useMemo(() => new Map(hub.matches.map((m) => [m.id, m])), [hub.matches]);
 
@@ -86,21 +93,19 @@ export const PredictionSimulatorView: React.FC<PredictionSimulatorViewProps> = (
       .sort((a, b) => a.match.kickoffUtc.localeCompare(b.match.kickoffUtc));
   }, [simSelections, matchMap]);
 
-  // Keep passTypes valid whenever selection count changes
-  useEffect(() => {
+  // Compute valid effective passTypes purely from activeSelectionList & persisted passTypes
+  const effectivePassTypes = useMemo(() => {
     const n = activeSelectionList.length;
-    if (n === 0) return;
+    if (n === 0) return passTypes;
     const maxK = Math.min(8, n);
     const minK = Math.max(
       1,
       activeSelectionList.filter((x) => x.isBanker && n > 1).length
     );
-    setPassTypes((prev) => {
-      const valid = prev.filter((k) => k >= minK && k <= maxK);
-      if (valid.length > 0) return valid;
-      return [Math.min(2, maxK) >= minK ? Math.min(2, maxK) : maxK];
-    });
-  }, [activeSelectionList]);
+    const valid = passTypes.filter((k) => k >= minK && k <= maxK);
+    if (valid.length > 0) return valid;
+    return [Math.min(2, maxK) >= minK ? Math.min(2, maxK) : maxK];
+  }, [activeSelectionList, passTypes]);
 
   const calcSummary = useMemo(
     () =>
@@ -111,16 +116,17 @@ export const PredictionSimulatorView: React.FC<PredictionSimulatorViewProps> = (
           oddsMap: item.oddsMap,
           isBanker: item.isBanker,
         })),
-        passTypes,
+        effectivePassTypes,
         multiplier
       ),
-    [activeSelectionList, passTypes, multiplier]
+    [activeSelectionList, effectivePassTypes, multiplier]
   );
 
   const togglePassType = (k: number) => {
-    setPassTypes((prev) =>
-      prev.includes(k) ? prev.filter((x) => x !== k) : [...prev, k].sort((a, b) => a - b)
-    );
+    const next = effectivePassTypes.includes(k)
+      ? effectivePassTypes.filter((x) => x !== k)
+      : [...effectivePassTypes, k].sort((a, b) => a - b);
+    onUpdateSimSettings({ passTypes: next.length > 0 ? next : [k] });
   };
 
   const handleSaveCurrentSlip = () => {
@@ -128,7 +134,7 @@ export const PredictionSimulatorView: React.FC<PredictionSimulatorViewProps> = (
     const slip: SavedSimSlip = {
       id: `slip_${Date.now()}`,
       createdAt: new Date().toLocaleString('zh-CN', { hour12: false }),
-      passTypes: passTypes.filter((k) => calcSummary.availablePassTypes.includes(k)),
+      passTypes: effectivePassTypes.filter((k) => calcSummary.availablePassTypes.includes(k)),
       multiplier,
       totalNotes: calcSummary.totalNotes,
       totalPoints: calcSummary.totalPoints,
@@ -154,8 +160,7 @@ export const PredictionSimulatorView: React.FC<PredictionSimulatorViewProps> = (
   const handleImportSmartParlay = (sp: SmartParlay) => {
     const items = sp.legs.map((leg) => buildSelectionFromPickCode(leg.matchId, leg.pickCode));
     onImportSelections(items);
-    setPassTypes([2]);
-    setSubTab('slip');
+    onUpdateSimSettings({ passTypes: [2], subTab: 'slip' });
   };
 
   // Curated AI matches
@@ -670,7 +675,7 @@ export const PredictionSimulatorView: React.FC<PredictionSimulatorViewProps> = (
                     <div className="text-[11px] font-bold text-slate-300">过关方式选择:</div>
                     <div className="flex flex-wrap gap-1.5">
                       {calcSummary.availablePassTypes.map((k) => {
-                        const checked = passTypes.includes(k);
+                        const checked = effectivePassTypes.includes(k);
                         return (
                           <button
                             key={k}
@@ -695,7 +700,7 @@ export const PredictionSimulatorView: React.FC<PredictionSimulatorViewProps> = (
                     <div className="inline-flex items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => setMultiplier((m) => Math.max(1, m - 1))}
+                        onClick={() => setMultiplier(Math.max(1, multiplier - 1))}
                         className="w-6 h-6 rounded bg-slate-800 text-white font-bold cursor-pointer"
                       >
                         -
@@ -712,7 +717,7 @@ export const PredictionSimulatorView: React.FC<PredictionSimulatorViewProps> = (
                       />
                       <button
                         type="button"
-                        onClick={() => setMultiplier((m) => Math.min(999, m + 1))}
+                        onClick={() => setMultiplier(Math.min(999, multiplier + 1))}
                         className="w-6 h-6 rounded bg-slate-800 text-white font-bold cursor-pointer"
                       >
                         +
