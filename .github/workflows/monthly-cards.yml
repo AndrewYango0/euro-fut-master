@@ -50,8 +50,13 @@ jobs:
           if git ls-remote --exit-code --heads origin data-live >/dev/null 2>&1; then
             echo "Syncing latest public/data snapshots from origin/data-live..."
             git fetch --depth=1 origin data-live
-            rm -rf public/data
-            git checkout FETCH_HEAD -- public/data
+            if git cat-file -e FETCH_HEAD:public/data/ai_review_ledger.json 2>/dev/null; then
+              rm -rf public/data
+              git checkout FETCH_HEAD -- public/data
+            else
+              echo "origin/data-live lacks ai_review_ledger.json; preserving new AI review snapshots from main."
+              git checkout FETCH_HEAD -- public/data/months 2>/dev/null || true
+            fi
           else
             echo "Branch origin/data-live does not exist yet; using baseline public/data from main."
           fi
@@ -122,9 +127,16 @@ jobs:
             BRANCH_EXISTS=1
           fi
 
-          # On code push to main, only bootstrap data-live if it does not exist yet
-          if [ "${{ github.event_name }}" = "push" ] && [ "$BRANCH_EXISTS" = "1" ]; then
-            echo "origin/data-live already exists; skipping snapshot push on code-only deploy."
+          # On code push to main, only bootstrap/seed data-live if it does not exist or lacks ai_review_ledger.json
+          NEEDS_REVIEW_SEED=0
+          if [ "$BRANCH_EXISTS" = "1" ]; then
+            git fetch --depth=1 origin data-live
+            if ! git cat-file -e FETCH_HEAD:public/data/ai_review_ledger.json 2>/dev/null; then
+              NEEDS_REVIEW_SEED=1
+            fi
+          fi
+          if [ "${{ github.event_name }}" = "push" ] && [ "$BRANCH_EXISTS" = "1" ] && [ "$NEEDS_REVIEW_SEED" = "0" ]; then
+            echo "origin/data-live already exists and has ai_review_ledger.json; skipping snapshot push on code-only deploy."
             exit 0
           fi
 

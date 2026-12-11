@@ -11,6 +11,7 @@
     "generate:month": "python pipeline/generate_monthly_cards.py",
     "sync:weekly": "python pipeline/generate_monthly_cards.py --weekly-sync && python pipeline/generate_match_hub.py",
     "generate:hub": "python pipeline/generate_match_hub.py",
+    "review:sync": "python pipeline/generate_match_hub.py --refresh",
     "generate:all": "python pipeline/generate_monthly_cards.py --auto-sync && python pipeline/generate_match_hub.py",
     "generate:backfill": "python pipeline/generate_monthly_cards.py --backfill && python pipeline/generate_match_hub.py"
   },

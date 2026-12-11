@@ -59,6 +59,7 @@ interface MatchCenterViewProps {
   onJumpToLeague: (leagueId: LeagueId) => void;
   onJumpToClub: (clubId: string) => void;
   onJumpToSimulator: (subTab?: 'ai' | 'slip' | 'calendar') => void;
+  onJumpToReview?: () => void;
 }
 
 const ALL_LEAGUES: { id: LeagueId; name: string; short: string; badge: string }[] = [
@@ -97,6 +98,7 @@ export const MatchCenterView: React.FC<MatchCenterViewProps> = ({
   onJumpToLeague,
   onJumpToClub,
   onJumpToSimulator,
+  onJumpToReview,
 }) => {
   const statusScope = matchCenterPrefs.statusScope;
   const activeLeagues = useMemo(
@@ -456,14 +458,25 @@ export const MatchCenterView: React.FC<MatchCenterViewProps> = ({
           )}
 
           <div className="flex items-center justify-between text-[11px] text-slate-400">
-            <span>
-              本轮待赛 <strong className="text-white">{hub.upcomingCount}</strong> 场 · 已完场复盘{' '}
-              <strong className="text-white">{hub.completedCount}</strong> 场
-            </span>
+            {hub.aiReviewSummary && onJumpToReview ? (
+              <button
+                type="button"
+                onClick={onJumpToReview}
+                className="text-left hover:underline cursor-pointer text-emerald-300 font-bold"
+              >
+                经验库已复盘 {hub.aiReviewSummary.totalReviewed} 场 · 错误率降至{' '}
+                {hub.aiReviewSummary.calibratedErrorRatePct}% →
+              </button>
+            ) : (
+              <span>
+                本轮待赛 <strong className="text-white">{hub.upcomingCount}</strong> 场 · 已完场复盘{' '}
+                <strong className="text-white">{hub.completedCount}</strong> 场
+              </span>
+            )}
             <button
               type="button"
               onClick={() => onJumpToSimulator('slip')}
-              className="text-amber-300 font-bold hover:text-amber-200 cursor-pointer"
+              className="text-amber-300 font-bold hover:text-amber-200 cursor-pointer shrink-0"
             >
               进入模拟选号台
             </button>
@@ -1063,16 +1076,34 @@ export const MatchCenterView: React.FC<MatchCenterViewProps> = ({
                                 onClick={() => onSelectMatch(m)}
                                 className="py-2.5 px-2 cursor-pointer"
                               >
-                                <div className="flex items-center justify-between text-[10px] mb-1">
-                                  <span className="font-bold text-amber-300">
+                                <div className="flex items-center justify-between text-[10px] mb-1 gap-1">
+                                  <span className="font-bold text-amber-300 truncate">
                                     {m.prediction.pickLabel}
                                   </span>
-                                  {m.prediction.valueEdgePct >= 4.5 ? (
-                                    <span className="text-emerald-400 font-bold">
+                                  {m.status === 'post' && settledCode ? (
+                                    m.prediction.pickCode.split('/').includes(settledCode) ? (
+                                      <span className="px-1 rounded bg-emerald-500/20 text-emerald-300 font-extrabold shrink-0">
+                                        {m.prediction.pickCode.includes('/') ? '✓防中' : '✓命中'}
+                                      </span>
+                                    ) : (
+                                      <span className="px-1 rounded bg-rose-500/20 text-rose-300 font-extrabold shrink-0">
+                                        ✗出入
+                                      </span>
+                                    )
+                                  ) : m.prediction.baselinePickCode &&
+                                    m.prediction.baselinePickCode !== m.prediction.pickCode ? (
+                                    <span
+                                      className="px-1 rounded bg-emerald-500/15 text-emerald-300 font-bold shrink-0"
+                                      title={`历史复盘经验已由基线【${m.prediction.baselinePickLabel}】纠偏为【${m.prediction.pickLabel}】`}
+                                    >
+                                      经验纠偏
+                                    </span>
+                                  ) : m.prediction.valueEdgePct >= 4.5 ? (
+                                    <span className="text-emerald-400 font-bold shrink-0">
                                       价值+{m.prediction.valueEdgePct}%
                                     </span>
                                   ) : (
-                                    <span className="text-slate-400 font-mono">
+                                    <span className="text-slate-400 font-mono shrink-0">
                                       {Math.max(
                                         m.prediction.homeWinProb,
                                         m.prediction.awayWinProb

@@ -255,13 +255,15 @@ export const BackupSyncModal: React.FC<BackupSyncModalProps> = ({
               含视图筛选、盘口模式、战术阵型与月刊期数
             </span>
           </div>
-          <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5 text-center">
+          <div className="grid grid-cols-3 sm:grid-cols-9 gap-1.5 text-center">
             {[
               { label: '置顶比赛', value: currentSummary.pinnedMatches, cls: 'text-amber-300' },
               { label: '关注主队', value: currentSummary.favoriteClubs, cls: 'text-rose-300' },
               { label: '收藏球星', value: currentSummary.favoriteCards, cls: 'text-fuchsia-300' },
               { label: '模拟方案', value: currentSummary.savedSlips, cls: 'text-emerald-300' },
               { label: '选号草稿', value: currentSummary.simDrafts, cls: 'text-sky-300' },
+              { label: '复盘笔记', value: currentSummary.reviewNotesCount, cls: 'text-amber-300' },
+              { label: '避坑经验', value: currentSummary.customRulesCount, cls: 'text-emerald-400' },
               { label: '隐藏场次', value: currentSummary.hiddenMatches, cls: 'text-slate-200' },
               { label: 'PK对比', value: currentSummary.comparedCards, cls: 'text-purple-300' },
             ].map((item) => (
@@ -725,6 +727,8 @@ export const BackupSyncModal: React.FC<BackupSyncModalProps> = ({
                       <span>· 选号草稿 <strong>{previewSummary.simDrafts}</strong></span>
                       <span>· 隐藏场次 <strong>{previewSummary.hiddenMatches}</strong></span>
                       <span>· PK对比 <strong>{previewSummary.comparedCards}</strong></span>
+                      <span>· 复盘笔记 <strong>{previewSummary.reviewNotesCount}</strong></span>
+                      <span>· 避坑经验 <strong>{previewSummary.customRulesCount}</strong></span>
                     </div>
                     <div className="flex items-center gap-2 pt-1">
                       <button

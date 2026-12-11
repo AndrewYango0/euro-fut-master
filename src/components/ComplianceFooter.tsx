@@ -27,8 +27,8 @@ export const ComplianceFooter: React.FC<ComplianceFooterProps> = ({ onNavigateTa
               <button type="button" onClick={() => onNavigateTab('matches')} className="hover:text-amber-300 cursor-pointer">
                 即时比分门户
               </button>
-              <button type="button" onClick={() => onNavigateTab('matches')} className="hover:text-amber-300 cursor-pointer">
-                完场赛果复盘
+              <button type="button" onClick={() => onNavigateTab('review')} className="hover:text-amber-300 cursor-pointer">
+                AI 赛后比对与经验库
               </button>
               <button type="button" onClick={() => onNavigateTab('simulator')} className="hover:text-amber-300 cursor-pointer">
                 AI 智能大数据锦囊

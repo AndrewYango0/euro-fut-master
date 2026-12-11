@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
+  CustomExperienceRule,
+  DiscrepancyLevel,
   LeagueId,
+  MatchReviewRecord,
   SavedSimSlip,
   SimMatchSelection,
   SimOutcomeCode,
+  UserMatchReviewNote,
 } from '../types/football';
 
 export const STORAGE_KEY = 'euro_fut_master_prefs_v2';
@@ -16,6 +20,7 @@ export type ActiveTab =
   | 'matches'
   | 'leagues'
   | 'simulator'
+  | 'review'
   | 'weekly'
   | 'explorer'
   | 'trends'
@@ -29,6 +34,8 @@ export type SimSubTab = 'ai' | 'slip' | 'calendar';
 export type LeagueDbSubTab = 'standings' | 'fixtures' | 'players' | 'deepStats';
 export type StandingsScope = 'total' | 'home' | 'away';
 export type PlayerBoardType = 'scorers' | 'assisters' | 'contributors' | 'discipline';
+export type ReviewSubTab = 'daily' | 'causes' | 'experience' | 'clubs';
+export type ReviewDiscrepancyFilter = 'all' | 'discrepancy_only' | 'miss_only' | DiscrepancyLevel;
 export type ImportMode = 'merge' | 'replace';
 
 export interface MatchCenterPrefs {
@@ -64,12 +71,24 @@ export interface LeagueDbPrefs {
   playerBoard: PlayerBoardType;
 }
 
+export interface ReviewCenterPrefs {
+  subTab: ReviewSubTab;
+  selectedDate: string; // 'latest' | 'all' | 'YYYY-MM-DD'
+  leagueFilter: 'all' | LeagueId;
+  discrepancyFilter: ReviewDiscrepancyFilter;
+  causeFilter: string; // 'all' or error cause code
+}
+
 export interface UserPreferencesState {
   themeMode: ThemeMode;
   pinnedMatchIds: string[];
   favoriteClubIds: string[];
   favoriteCardIds: string[];
   savedSlips: SavedSimSlip[];
+  // Persistent Post-Match AI Comparison Snapshots, Notes & Custom Experience Rules
+  savedLiveReviews: Record<string, MatchReviewRecord>;
+  userReviewNotes: Record<string, UserMatchReviewNote>;
+  customExperienceRules: CustomExperienceRule[];
   // Extended persistent workspace states
   activeTab: ActiveTab;
   selectedMonth: string;
@@ -81,6 +100,7 @@ export interface UserPreferencesState {
   tickerScope: TickerScope;
   tacticalBoard: TacticalBoardPrefs;
   leagueDb: LeagueDbPrefs;
+  reviewCenter: ReviewCenterPrefs;
   updatedAt: number;
 }
 
@@ -101,6 +121,8 @@ export interface PrefsSummary {
   simDrafts: number;
   hiddenMatches: number;
   comparedCards: number;
+  reviewNotesCount: number;
+  customRulesCount: number;
   themeMode: ThemeMode;
 }
 
@@ -110,11 +132,22 @@ const VALID_TABS = new Set<string>([
   'matches',
   'leagues',
   'simulator',
+  'review',
   'weekly',
   'explorer',
   'trends',
   'tactics',
   'pk',
+]);
+const VALID_REVIEW_SUBTABS = new Set<string>(['daily', 'causes', 'experience', 'clubs']);
+const VALID_REVIEW_DISC_FILTERS = new Set<string>([
+  'all',
+  'discrepancy_only',
+  'miss_only',
+  'exact',
+  'minor',
+  'major',
+  'upset',
 ]);
 const VALID_STATUS_SCOPES = new Set<string>(['focus', 'pre', 'in', 'post', 'pinned']);
 const VALID_ODDS_MODES = new Set<string>(['euro', 'asian', 'ou']);
@@ -129,6 +162,9 @@ export const DEFAULT_PREFS: UserPreferencesState = {
   favoriteClubIds: [],
   favoriteCardIds: [],
   savedSlips: [],
+  savedLiveReviews: {},
+  userReviewNotes: {},
+  customExperienceRules: [],
   activeTab: 'matches',
   selectedMonth: '',
   autoRefreshLive: true,
@@ -163,6 +199,13 @@ export const DEFAULT_PREFS: UserPreferencesState = {
     subTab: 'standings',
     standingsScope: 'total',
     playerBoard: 'scorers',
+  },
+  reviewCenter: {
+    subTab: 'daily',
+    selectedDate: 'latest',
+    leagueFilter: 'all',
+    discrepancyFilter: 'all',
+    causeFilter: 'all',
   },
   updatedAt: 0,
 };
@@ -274,6 +317,77 @@ function sanitizeSavedSlips(raw: unknown): SavedSimSlip[] {
   return out;
 }
 
+function sanitizeUserReviewNotes(raw: unknown): Record<string, UserMatchReviewNote> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, UserMatchReviewNote> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!v || typeof v !== 'object') continue;
+    const obj = v as Record<string, unknown>;
+    const matchId = typeof obj.matchId === 'string' && obj.matchId ? obj.matchId : k;
+    const note = typeof obj.note === 'string' ? obj.note.trim() : '';
+    const lesson = typeof obj.lessonForNextTime === 'string' ? obj.lessonForNextTime.trim() : '';
+    const customTag = typeof obj.customCauseTag === 'string' ? obj.customCauseTag.trim() : '';
+    if (!matchId || (!note && !lesson && !customTag)) continue;
+    out[matchId] = {
+      matchId,
+      updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt : '',
+      note,
+      ...(customTag ? { customCauseTag: customTag } : {}),
+      ...(lesson ? { lessonForNextTime: lesson } : {}),
+    };
+  }
+  return out;
+}
+
+function sanitizeCustomRules(raw: unknown): CustomExperienceRule[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: CustomExperienceRule[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const r = item as Record<string, unknown>;
+    const id = typeof r.id === 'string' ? r.id : '';
+    const ruleText = typeof r.ruleText === 'string' ? r.ruleText.trim() : '';
+    if (!id || !ruleText || seen.has(id)) continue;
+    seen.add(id);
+    const scopeType =
+      r.scopeType === 'league' || r.scopeType === 'club' || r.scopeType === 'global'
+        ? r.scopeType
+        : 'global';
+    out.push({
+      id,
+      createdAt: typeof r.createdAt === 'string' ? r.createdAt : '',
+      scopeType,
+      scopeId: typeof r.scopeId === 'string' && r.scopeId ? r.scopeId : 'all',
+      scopeName: typeof r.scopeName === 'string' && r.scopeName ? r.scopeName : '全局经验',
+      ...(typeof r.sourceMatchId === 'string' && r.sourceMatchId
+        ? { sourceMatchId: r.sourceMatchId }
+        : {}),
+      causeLabel: typeof r.causeLabel === 'string' && r.causeLabel ? r.causeLabel : '人工复盘总结',
+      ruleText,
+      enabled: typeof r.enabled === 'boolean' ? r.enabled : true,
+    });
+    if (out.length >= 100) break;
+  }
+  return out;
+}
+
+function sanitizeSavedLiveReviews(raw: unknown): Record<string, MatchReviewRecord> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, MatchReviewRecord> = {};
+  let count = 0;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!v || typeof v !== 'object') continue;
+    const obj = v as MatchReviewRecord;
+    if (typeof obj.matchId === 'string' && obj.matchId && obj.actual && obj.predicted && obj.comparison) {
+      out[k] = obj;
+      count++;
+      if (count >= 120) break;
+    }
+  }
+  return out;
+}
+
 export function sanitizePrefs(raw: unknown): UserPreferencesState {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { ...DEFAULT_PREFS };
@@ -290,6 +404,9 @@ export function sanitizePrefs(raw: unknown): UserPreferencesState {
     : {}) as Record<string, unknown>;
   const rawLdb = (p.leagueDb && typeof p.leagueDb === 'object'
     ? p.leagueDb
+    : {}) as Record<string, unknown>;
+  const rawRev = (p.reviewCenter && typeof p.reviewCenter === 'object'
+    ? p.reviewCenter
     : {}) as Record<string, unknown>;
 
   const rawActiveLeagues = Array.isArray(rawMc.activeLeagues)
@@ -317,6 +434,9 @@ export function sanitizePrefs(raw: unknown): UserPreferencesState {
     favoriteClubIds: dedupeStrings(p.favoriteClubIds),
     favoriteCardIds: dedupeStrings(p.favoriteCardIds),
     savedSlips: sanitizeSavedSlips(p.savedSlips),
+    savedLiveReviews: sanitizeSavedLiveReviews(p.savedLiveReviews),
+    userReviewNotes: sanitizeUserReviewNotes(p.userReviewNotes),
+    customExperienceRules: sanitizeCustomRules(p.customExperienceRules),
     activeTab:
       typeof p.activeTab === 'string' && VALID_TABS.has(p.activeTab)
         ? (p.activeTab as ActiveTab)
@@ -393,6 +513,29 @@ export function sanitizePrefs(raw: unknown): UserPreferencesState {
         typeof rawLdb.playerBoard === 'string' && VALID_PLAYER_BOARDS.has(rawLdb.playerBoard)
           ? (rawLdb.playerBoard as PlayerBoardType)
           : 'scorers',
+    },
+    reviewCenter: {
+      subTab:
+        typeof rawRev.subTab === 'string' && VALID_REVIEW_SUBTABS.has(rawRev.subTab)
+          ? (rawRev.subTab as ReviewSubTab)
+          : 'daily',
+      selectedDate:
+        typeof rawRev.selectedDate === 'string' && rawRev.selectedDate
+          ? rawRev.selectedDate
+          : 'latest',
+      leagueFilter:
+        rawRev.leagueFilter === 'all' || isLeagueId(rawRev.leagueFilter)
+          ? rawRev.leagueFilter
+          : 'all',
+      discrepancyFilter:
+        typeof rawRev.discrepancyFilter === 'string' &&
+        VALID_REVIEW_DISC_FILTERS.has(rawRev.discrepancyFilter)
+          ? (rawRev.discrepancyFilter as ReviewDiscrepancyFilter)
+          : 'all',
+      causeFilter:
+        typeof rawRev.causeFilter === 'string' && rawRev.causeFilter
+          ? rawRev.causeFilter
+          : 'all',
     },
     updatedAt: typeof p.updatedAt === 'number' && Number.isFinite(p.updatedAt) ? p.updatedAt : 0,
   };
@@ -505,12 +648,31 @@ export function mergePreferences(
     ...primary.simSelections,
   };
 
+  const mergedLiveReviews: Record<string, MatchReviewRecord> = {
+    ...secondary.savedLiveReviews,
+    ...primary.savedLiveReviews,
+  };
+
+  const mergedNotes: Record<string, UserMatchReviewNote> = {
+    ...secondary.userReviewNotes,
+    ...primary.userReviewNotes,
+  };
+
+  const ruleMap = new Map<string, CustomExperienceRule>();
+  for (const r of [...primary.customExperienceRules, ...secondary.customExperienceRules]) {
+    if (!ruleMap.has(r.id)) ruleMap.set(r.id, r);
+  }
+  const mergedRules = Array.from(ruleMap.values()).slice(0, 100);
+
   return {
     themeMode: primary.themeMode,
     pinnedMatchIds: unionStrings(primary.pinnedMatchIds, secondary.pinnedMatchIds),
     favoriteClubIds: unionStrings(primary.favoriteClubIds, secondary.favoriteClubIds),
     favoriteCardIds: unionStrings(primary.favoriteCardIds, secondary.favoriteCardIds),
     savedSlips: mergedSlips,
+    savedLiveReviews: mergedLiveReviews,
+    userReviewNotes: mergedNotes,
+    customExperienceRules: mergedRules,
     activeTab: primary.activeTab,
     selectedMonth: primary.selectedMonth || secondary.selectedMonth,
     autoRefreshLive: primary.autoRefreshLive,
@@ -527,6 +689,7 @@ export function mergePreferences(
     tickerScope: primary.tickerScope,
     tacticalBoard: primary.tacticalBoard,
     leagueDb: primary.leagueDb,
+    reviewCenter: primary.reviewCenter,
     updatedAt: Math.max(local.updatedAt, incoming.updatedAt, Date.now()),
   };
 }
@@ -551,6 +714,8 @@ export function summarizePrefs(prefs: UserPreferencesState): PrefsSummary {
     simDrafts: Object.values(prefs.simSelections).filter((s) => s.outcomes.length > 0).length,
     hiddenMatches: prefs.matchCenter.hiddenMatchIds.length,
     comparedCards: prefs.comparedCardIds.length,
+    reviewNotesCount: Object.keys(prefs.userReviewNotes).length,
+    customRulesCount: prefs.customExperienceRules.length,
     themeMode: prefs.themeMode,
   };
 }
@@ -865,6 +1030,94 @@ export function useUserPreferences() {
     [mutateLocal]
   );
 
+  const updateReviewCenterPrefs = useCallback(
+    (patch: Partial<ReviewCenterPrefs>) => {
+      mutateLocal((prev) => ({
+        ...prev,
+        reviewCenter: { ...prev.reviewCenter, ...patch },
+      }));
+    },
+    [mutateLocal]
+  );
+
+  const upsertLiveReviews = useCallback(
+    (records: MatchReviewRecord[]) => {
+      if (records.length === 0) return;
+      mutateLocal((prev) => {
+        const nextMap = { ...prev.savedLiveReviews };
+        let changed = false;
+        for (const r of records) {
+          if (!nextMap[r.matchId]) {
+            nextMap[r.matchId] = r;
+            changed = true;
+          }
+        }
+        return changed ? { ...prev, savedLiveReviews: nextMap } : prev;
+      });
+    },
+    [mutateLocal]
+  );
+
+  const saveMatchReviewNote = useCallback(
+    (noteItem: UserMatchReviewNote) => {
+      mutateLocal((prev) => ({
+        ...prev,
+        userReviewNotes: {
+          ...prev.userReviewNotes,
+          [noteItem.matchId]: noteItem,
+        },
+      }));
+    },
+    [mutateLocal]
+  );
+
+  const deleteMatchReviewNote = useCallback(
+    (matchId: string) => {
+      mutateLocal((prev) => {
+        if (!prev.userReviewNotes[matchId]) return prev;
+        const next = { ...prev.userReviewNotes };
+        delete next[matchId];
+        return { ...prev, userReviewNotes: next };
+      });
+    },
+    [mutateLocal]
+  );
+
+  const addCustomExperienceRule = useCallback(
+    (rule: CustomExperienceRule) => {
+      mutateLocal((prev) => ({
+        ...prev,
+        customExperienceRules: [
+          rule,
+          ...prev.customExperienceRules.filter((r) => r.id !== rule.id),
+        ].slice(0, 100),
+      }));
+    },
+    [mutateLocal]
+  );
+
+  const toggleCustomExperienceRule = useCallback(
+    (ruleId: string) => {
+      mutateLocal((prev) => ({
+        ...prev,
+        customExperienceRules: prev.customExperienceRules.map((r) =>
+          r.id === ruleId ? { ...r, enabled: !r.enabled } : r
+        ),
+      }));
+    },
+    [mutateLocal]
+  );
+
+  const deleteCustomExperienceRule = useCallback(
+    (ruleId: string) => {
+      mutateLocal((prev) => ({
+        ...prev,
+        customExperienceRules: prev.customExperienceRules.filter((r) => r.id !== ruleId),
+      }));
+    },
+    [mutateLocal]
+  );
+
   const applyExternalPrefs = useCallback(
     (
       incoming: UserPreferencesState,
@@ -930,6 +1183,13 @@ export function useUserPreferences() {
     setTickerScope,
     updateTacticalBoardPrefs,
     updateLeagueDbPrefs,
+    updateReviewCenterPrefs,
+    upsertLiveReviews,
+    saveMatchReviewNote,
+    deleteMatchReviewNote,
+    addCustomExperienceRule,
+    toggleCustomExperienceRule,
+    deleteCustomExperienceRule,
     applyExternalPrefs,
     resetAllPrefs,
   };

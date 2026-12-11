@@ -33,6 +33,7 @@ from generate_monthly_cards import (
     stable_int,
 )
 from star_names_zh import STAR_NAMES_ZH
+from ai_review_learning import run_closed_loop_review_and_calibration
 
 BJ_TZ = timezone(timedelta(hours=8))
 WEEKDAY_ZH = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
@@ -1048,6 +1049,21 @@ def build_match_hub(refresh: bool = False) -> None:
             }
         )
 
+    # Group player cards by clubId for live starter injury/suspension evaluation
+    cards_by_club: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for c_obj in card_by_id.values():
+        if c_obj.get("role") == "player":
+            cards_by_club[c_obj["clubId"]].append(c_obj)
+
+    # Closed-Loop Post-Match AI Comparison, Root-Cause Summarization & Experience Feedback Calibration
+    ai_review_summary = run_closed_loop_review_and_calibration(
+        final_matches=final_matches,
+        club_map=club_map,
+        cards_by_club=cards_by_club,
+        leagues_meta=LEAGUES,
+        output_dir=OUTPUT_DIR,
+    )
+
     # Third pass: build 5-League Deep Database Hubs (Standings Total/Home/Away, Season Leaders, Handicap/OU/Goals Stats)
     league_hubs: dict[str, Any] = {}
 
@@ -1440,22 +1456,30 @@ def build_match_hub(refresh: bool = False) -> None:
             },
         }
 
-    # Build AI Smart Big Data Curated Picks (`aiHighlights`) from upcoming matches
+    # Build AI Smart Big Data Curated Picks (`aiHighlights`) from experience-calibrated upcoming matches
     upcoming = [m for m in final_matches if m["status"] == "pre"]
     bankers = sorted(
         [m for m in upcoming if m["prediction"]["pickCode"] in ("3", "0")],
-        key=lambda m: (-m["prediction"]["confidence"], m["kickoffUtc"]),
+        key=lambda m: (
+            -int(bool(m["prediction"].get("isBanker"))),
+            -m["prediction"]["confidence"],
+            m["kickoffUtc"],
+        ),
     )[:6]
     value_spots = sorted(
         [m for m in upcoming if m["prediction"]["valueEdgePct"] > 0],
         key=lambda m: (-m["prediction"]["valueEdgePct"], -m["prediction"]["confidence"]),
     )[:6]
 
-    # Curate top 3 Smart 2-leg Parlays (精选 2串1 锦囊)
+    # Curate top 3 Smart 2-leg Parlays (精选 2串1 锦囊) prioritizing verified experience bankers
     smart_parlays: list[dict[str, Any]] = []
     parlay_pool = sorted(
         [m for m in upcoming if m["prediction"]["pickCode"] in ("3", "0") and m["prediction"]["confidence"] >= 56],
-        key=lambda m: (m["dateBj"], -m["prediction"]["confidence"]),
+        key=lambda m: (
+            m["dateBj"],
+            -int(bool(m["prediction"].get("isBanker"))),
+            -m["prediction"]["confidence"],
+        ),
     )
     for idx in range(0, min(6, len(parlay_pool) - 1), 2):
         leg1 = parlay_pool[idx]
@@ -1504,6 +1528,7 @@ def build_match_hub(refresh: bool = False) -> None:
             "valueMatchIds": [m["id"] for m in value_spots],
             "smartParlays": smart_parlays,
         },
+        "aiReviewSummary": ai_review_summary,
         "leagueHubs": league_hubs,
         "matches": final_matches,
     }
@@ -1519,6 +1544,7 @@ def build_match_hub(refresh: bool = False) -> None:
             idx_payload = json.loads(idx_file.read_text(encoding="utf-8"))
             if isinstance(idx_payload, dict):
                 idx_payload["matchHubGeneratedAt"] = hub_payload["generatedAt"]
+                idx_payload["aiReviewGeneratedAt"] = hub_payload["generatedAt"]
                 idx_file.write_text(
                     json.dumps(idx_payload, ensure_ascii=False, indent=2),
                     encoding="utf-8",

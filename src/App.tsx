@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
+  BrainCircuit,
   Calculator,
   Calendar,
   Cloud,
@@ -19,6 +20,7 @@ import {
   Trophy,
   X,
 } from 'lucide-react';
+import { AiReviewCenterView } from './components/AiReviewCenterView';
 import { BackupSyncModal } from './components/BackupSyncModal';
 import { CardDetailModal } from './components/CardDetailModal';
 import { ComparePkView } from './components/ComparePkView';
@@ -34,13 +36,20 @@ import { TrendsLeaderboardView } from './components/TrendsLeaderboardView';
 import { WeeklyIntelView } from './components/WeeklyIntelView';
 import { formatShortBilingualName } from './utils/nameFormat';
 import {
+  AiReviewLedgerDataset,
   DatasetIndex,
   FutCard,
   LeagueId,
   MatchHubDataset,
   MatchItem,
+  MatchReviewRecord,
   MonthlyDataset,
 } from './types/football';
+import {
+  buildLiveMatchReviewRecord,
+  getMatchingCustomExperienceRules,
+  mergeLedgerWithLiveReviews,
+} from './utils/aiReviewEngine';
 import { useCloudSync } from './utils/cloudSync';
 import {
   DataSourceMode,
@@ -55,6 +64,7 @@ export const App: React.FC = () => {
   const [dataSource, setDataSource] = useState<DataSourceMode>('local');
   const [datasetCache, setDatasetCache] = useState<Record<string, MonthlyDataset>>({});
   const [matchHub, setMatchHub] = useState<MatchHubDataset | null>(null);
+  const [staticReviewLedger, setStaticReviewLedger] = useState<AiReviewLedgerDataset | null>(null);
   const [livePatches, setLivePatches] = useState<Map<string, Partial<MatchItem>>>(
     () => new Map()
   );
@@ -105,6 +115,13 @@ export const App: React.FC = () => {
     setTickerScope,
     updateTacticalBoardPrefs,
     updateLeagueDbPrefs,
+    updateReviewCenterPrefs,
+    upsertLiveReviews,
+    saveMatchReviewNote,
+    deleteMatchReviewNote,
+    addCustomExperienceRule,
+    toggleCustomExperienceRule,
+    deleteCustomExperienceRule,
     applyExternalPrefs,
     resetAllPrefs,
   } = useUserPreferences();
@@ -154,12 +171,20 @@ export const App: React.FC = () => {
     (async () => {
       try {
         setLoading(true);
-        const { index, matchHub: hubJson, source } = await loadBootstrapDatasets();
+        const {
+          index,
+          matchHub: hubJson,
+          aiReviewLedger: ledgerJson,
+          source,
+        } = await loadBootstrapDatasets();
         if (cancelled) return;
         setDataSource(source);
         setIndexData(index);
         if (hubJson) {
           setMatchHub(hubJson);
+        }
+        if (ledgerJson) {
+          setStaticReviewLedger(ledgerJson);
         }
       } catch (err) {
         if (!cancelled) {
@@ -299,6 +324,78 @@ export const App: React.FC = () => {
     () =>
       activeMatchId ? mergedMatches.find((m) => m.id === activeMatchId) || null : null,
     [activeMatchId, mergedMatches]
+  );
+
+  // Merge static AI review ledger with any newly live-settled match comparisons
+  const mergedReviewLedger = useMemo(
+    () => mergeLedgerWithLiveReviews(staticReviewLedger, prefs.savedLiveReviews),
+    [staticReviewLedger, prefs.savedLiveReviews]
+  );
+
+  // Auto-compare & persist any newly finished live matches not yet in staticReviewLedger
+  useEffect(() => {
+    if (!staticReviewLedger || !currentDataset || mergedMatches.length === 0) return;
+    const knownIds = new Set(staticReviewLedger.reviews.map((r) => r.matchId));
+    const clubLookup = new Map(currentDataset.clubs.map((c) => [c.id, c]));
+    const freshRecords: MatchReviewRecord[] = [];
+
+    for (const m of mergedMatches) {
+      if (
+        m.status === 'post' &&
+        m.homeScore !== null &&
+        m.awayScore !== null &&
+        !knownIds.has(m.id) &&
+        !prefs.savedLiveReviews[m.id]
+      ) {
+        const rec = buildLiveMatchReviewRecord(m, clubLookup);
+        if (rec) freshRecords.push(rec);
+      }
+    }
+    if (freshRecords.length > 0) {
+      upsertLiveReviews(freshRecords);
+    }
+  }, [
+    mergedMatches,
+    staticReviewLedger,
+    currentDataset,
+    prefs.savedLiveReviews,
+    upsertLiveReviews,
+  ]);
+
+  const reviewByMatchId = useMemo(() => {
+    const map = new Map<string, MatchReviewRecord>();
+    if (mergedReviewLedger) {
+      for (const r of mergedReviewLedger.reviews) {
+        map.set(r.matchId, r);
+      }
+    }
+    return map;
+  }, [mergedReviewLedger]);
+
+  const clubExpById = useMemo(() => {
+    const map = new Map(
+      (mergedReviewLedger?.experienceStore.clubProfiles || []).map((c) => [c.clubId, c])
+    );
+    return map;
+  }, [mergedReviewLedger]);
+
+  const activeMatchReview = useMemo(() => {
+    if (!activeMatch) return null;
+    const found = reviewByMatchId.get(activeMatch.id);
+    if (found) return found;
+    if (activeMatch.status === 'post' && currentDataset) {
+      const clubLookup = new Map(currentDataset.clubs.map((c) => [c.id, c]));
+      return buildLiveMatchReviewRecord(activeMatch, clubLookup);
+    }
+    return null;
+  }, [activeMatch, reviewByMatchId, currentDataset]);
+
+  const activeMatchCustomRules = useMemo(
+    () =>
+      activeMatch
+        ? getMatchingCustomExperienceRules(activeMatch, prefs.customExperienceRules)
+        : [],
+    [activeMatch, prefs.customExperienceRules]
   );
 
   const comparedIdSet = useMemo(() => new Set(comparedIds), [comparedIds]);
@@ -495,6 +592,11 @@ export const App: React.FC = () => {
                 label: `模拟预测${activeSimCount ? ` (${activeSimCount})` : ''}`,
                 icon: Calculator,
               },
+              {
+                id: 'review',
+                label: 'AI复盘与经验库',
+                icon: BrainCircuit,
+              },
               { id: 'explorer', label: '角色卡库', icon: Database },
               { id: 'weekly', label: '伤停与更衣室', icon: Siren },
               { id: 'trends', label: '月度风云榜', icon: Sparkles },
@@ -555,6 +657,20 @@ export const App: React.FC = () => {
                   <strong className="text-emerald-400">{mergedHub.upcomingCount}</strong> · 完场{' '}
                   <strong className="text-slate-200">{mergedHub.completedCount}</strong>)
                 </span>
+              )}
+              {mergedReviewLedger && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('review')}
+                  className="hover:underline cursor-pointer text-left"
+                  title="点击查看每次AI分析与当天实况比对档案、错因总结与降错经验库"
+                >
+                  AI复盘进化:{' '}
+                  <strong className="text-emerald-400">
+                    错误率 {mergedReviewLedger.walkForwardValidation.baselineErrorRatePct}% →{' '}
+                    {mergedReviewLedger.walkForwardValidation.calibratedErrorRatePct}%
+                  </strong>
+                </button>
               )}
               <span>
                 96队动态卡: <strong className="text-white">{currentDataset.totalPlayers}</strong> 球员 +{' '}
@@ -634,6 +750,7 @@ export const App: React.FC = () => {
                 onJumpToLeague={handleJumpToLeague}
                 onJumpToClub={handleJumpToClub}
                 onJumpToSimulator={handleJumpToSimulator}
+                onJumpToReview={() => setActiveTab('review')}
               />
             )}
 
@@ -665,6 +782,25 @@ export const App: React.FC = () => {
                 onSaveSlip={saveSimSlip}
                 onDeleteSlip={deleteSimSlip}
                 onSelectMatch={(m) => setActiveMatchId(m.id)}
+              />
+            )}
+
+            {activeTab === 'review' && mergedReviewLedger && (
+              <AiReviewCenterView
+                ledger={mergedReviewLedger}
+                matches={mergedMatches}
+                clubs={currentDataset.clubs}
+                reviewPrefs={prefs.reviewCenter}
+                userNotes={prefs.userReviewNotes}
+                customRules={prefs.customExperienceRules}
+                onUpdatePrefs={updateReviewCenterPrefs}
+                onSaveNote={saveMatchReviewNote}
+                onDeleteNote={deleteMatchReviewNote}
+                onAddCustomRule={addCustomExperienceRule}
+                onToggleCustomRule={toggleCustomExperienceRule}
+                onDeleteCustomRule={deleteCustomExperienceRule}
+                onSelectMatch={(m) => setActiveMatchId(m.id)}
+                onJumpToClub={handleJumpToClub}
               />
             )}
 
@@ -815,6 +951,19 @@ export const App: React.FC = () => {
           onSendToPk={(list) => {
             setComparedCardIds(list.slice(0, 3).map((c) => c.id));
             setActiveTab('pk');
+          }}
+          reviewRecord={activeMatchReview}
+          userReviewNote={activeMatch ? prefs.userReviewNotes[activeMatch.id] || null : null}
+          matchingCustomRules={activeMatchCustomRules}
+          homeClubExp={activeMatch ? clubExpById.get(activeMatch.homeClubId) || null : null}
+          awayClubExp={activeMatch ? clubExpById.get(activeMatch.awayClubId) || null : null}
+          onSaveReviewNote={saveMatchReviewNote}
+          onAddCustomRule={addCustomExperienceRule}
+          onJumpToReviewCenter={(dateBj) => {
+            if (dateBj) {
+              updateReviewCenterPrefs({ subTab: 'daily', selectedDate: dateBj });
+            }
+            setActiveTab('review');
           }}
         />
       )}

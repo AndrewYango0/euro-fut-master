@@ -1,4 +1,12 @@
-import { LeagueId, MatchItem, MatchStatus } from '../types/football';
+import {
+  LeagueId,
+  MatchItem,
+  MatchSettlement,
+  MatchStatus,
+  MatchTechStats,
+  MatchTimelineEvent,
+  SimOutcomeCode,
+} from '../types/football';
 
 const TOP5_LEAGUE_IDS: LeagueId[] = ['eng.1', 'esp.1', 'ita.1', 'ger.1', 'fra.1'];
 
@@ -18,6 +26,44 @@ function americanToDec(raw: unknown): number | null {
   const v = Number(s);
   if (!Number.isFinite(v) || v === 0) return null;
   return v > 0 ? Number((1 + v / 100).toFixed(2)) : Number((1 + 100 / Math.abs(v)).toFixed(2));
+}
+
+function settleLiveMatch(
+  homeScore: number,
+  awayScore: number,
+  htHome: number,
+  htAway: number,
+  asianCloseLine: number,
+  ouLine: number
+): MatchSettlement {
+  const resultCode: SimOutcomeCode =
+    homeScore > awayScore ? '3' : homeScore === awayScore ? '1' : '0';
+  const ahDiff = homeScore - awayScore + asianCloseLine;
+  const asianResult = ahDiff >= 0.2 ? 'win' : ahDiff <= -0.2 ? 'loss' : 'push';
+  const ouDiff = homeScore + awayScore - ouLine;
+  const ouResult = ouDiff >= 0.2 ? 'over' : ouDiff <= -0.2 ? 'under' : 'push';
+  const htZh = htHome > htAway ? '胜' : htHome === htAway ? '平' : '负';
+  const ftZh = homeScore > awayScore ? '胜' : homeScore === awayScore ? '平' : '负';
+  return {
+    resultCode,
+    asianResult,
+    ouResult,
+    htFt: `${htZh}${ftZh}`,
+  };
+}
+
+function parseStatMap(compNode: Record<string, any>): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!Array.isArray(compNode?.statistics)) return out;
+  for (const s of compNode.statistics) {
+    const nm = s?.name;
+    const dv = s?.displayValue;
+    if (nm && dv != null) {
+      const num = Number.parseFloat(String(dv).replace('%', ''));
+      if (Number.isFinite(num)) out[String(nm)] = num;
+    }
+  }
+  return out;
 }
 
 export async function fetchLiveEspnUpdatesForDates(
@@ -105,11 +151,14 @@ export async function fetchLiveEspnUpdatesForDates(
                 scoreChangedIds.add(id);
               }
 
-              // Count live red/yellow cards if details present
+              // Count live red/yellow cards, HT goals & timeline events if details present
               let hRc = prev?.homeRedCards ?? 0;
               let aRc = prev?.awayRedCards ?? 0;
               let hYc = prev?.homeYellowCards ?? 0;
               let aYc = prev?.awayYellowCards ?? 0;
+              let htH = prev?.htHomeScore ?? 0;
+              let htA = prev?.htAwayScore ?? 0;
+              let liveEvents: MatchTimelineEvent[] | undefined;
               const hTid = String(homeNode?.team?.id || '');
 
               if (Array.isArray(comp.details) && comp.details.length > 0) {
@@ -117,16 +166,95 @@ export async function fetchLiveEspnUpdatesForDates(
                 aRc = 0;
                 hYc = 0;
                 aYc = 0;
+                htH = 0;
+                htA = 0;
+                liveEvents = [];
                 for (const det of comp.details) {
                   const isHome = String(det?.team?.id || '') === hTid;
-                  if (det?.redCard) {
+                  const side: 'home' | 'away' = isHome ? 'home' : 'away';
+                  const minuteStr = String(det?.clock?.displayValue || '');
+                  const baseMin = Number.parseInt(minuteStr.replace(/[^0-9]/g, ''), 10) || 45;
+                  const isFirstHalf = minuteStr.includes('+')
+                    ? Number.parseInt(minuteStr.split("'")[0], 10) <= 45
+                    : baseMin <= 45;
+
+                  const isScoring = Boolean(det?.scoringPlay) && !Boolean(det?.shootout);
+                  const isOwn = Boolean(det?.ownGoal);
+                  const isPen = Boolean(det?.penaltyKick);
+                  const isRc = Boolean(det?.redCard);
+                  const isYc = Boolean(det?.yellowCard) && !isRc;
+
+                  if (isScoring && isFirstHalf) {
+                    if (isHome) htH++;
+                    else htA++;
+                  }
+                  if (isRc) {
                     if (isHome) hRc++;
                     else aRc++;
-                  } else if (det?.yellowCard) {
+                  } else if (isYc) {
                     if (isHome) hYc++;
                     else aYc++;
                   }
+
+                  if (isScoring || isRc || isYc) {
+                    const a0 = det?.athletesInvolved?.[0];
+                    const a1 = det?.athletesInvolved?.[1];
+                    const pName = String(
+                      a0?.shortName || a0?.displayName || (isScoring ? '进球球员' : '球员')
+                    );
+                    liveEvents.push({
+                      minute: minuteStr || "45'",
+                      side,
+                      type: isScoring
+                        ? isOwn
+                          ? 'own_goal'
+                          : isPen
+                          ? 'penalty'
+                          : 'goal'
+                        : isRc
+                        ? 'red'
+                        : 'yellow',
+                      playerName: pName,
+                      playerId: null,
+                      assistName:
+                        isScoring && !isOwn && a1
+                          ? String(a1?.shortName || a1?.displayName || '') || null
+                          : null,
+                      assistId: null,
+                    });
+                  }
                 }
+              }
+
+              if (homeScore !== null && awayScore !== null) {
+                htH = Math.min(htH, homeScore);
+                htA = Math.min(htA, awayScore);
+              }
+
+              // Parse live technical statistics if available
+              const hsMap = parseStatMap(homeNode);
+              const asMap = parseStatMap(awayNode);
+              let liveStats: MatchTechStats | null | undefined;
+              if (
+                (state === 'in' || state === 'post') &&
+                ('possessionPct' in hsMap || 'totalShots' in hsMap)
+              ) {
+                liveStats = {
+                  possession: [
+                    Number((hsMap.possessionPct ?? 50).toFixed(1)),
+                    Number((asMap.possessionPct ?? 50).toFixed(1)),
+                  ],
+                  shots: [Math.round(hsMap.totalShots ?? 0), Math.round(asMap.totalShots ?? 0)],
+                  shotsOnTarget: [
+                    Math.round(hsMap.shotsOnTarget ?? 0),
+                    Math.round(asMap.shotsOnTarget ?? 0),
+                  ],
+                  corners: [Math.round(hsMap.wonCorners ?? 0), Math.round(asMap.wonCorners ?? 0)],
+                  fouls: [
+                    Math.round(hsMap.foulsCommitted ?? 0),
+                    Math.round(asMap.foulsCommitted ?? 0),
+                  ],
+                };
               }
 
               const patch: Partial<MatchItem> = {
@@ -134,11 +262,28 @@ export async function fetchLiveEspnUpdatesForDates(
                 statusLabel,
                 homeScore,
                 awayScore,
+                htHomeScore: homeScore !== null ? htH : null,
+                htAwayScore: awayScore !== null ? htA : null,
                 homeRedCards: hRc,
                 awayRedCards: aRc,
                 homeYellowCards: hYc,
                 awayYellowCards: aYc,
+                ...(liveEvents && (!prev?.events?.length || state === 'in')
+                  ? { events: liveEvents }
+                  : {}),
+                ...(liveStats ? { stats: liveStats } : {}),
               };
+
+              if (state === 'post' && homeScore !== null && awayScore !== null && prev) {
+                patch.settlement = settleLiveMatch(
+                  homeScore,
+                  awayScore,
+                  htH,
+                  htA,
+                  prev.odds.asian.closeLine,
+                  prev.odds.overUnder.line
+                );
+              }
 
               // Live Euro Odds update if provided
               const rawOdds = comp?.odds?.[0];

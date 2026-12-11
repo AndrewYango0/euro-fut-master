@@ -1,4 +1,9 @@
-import type { DatasetIndex, MatchHubDataset, MonthlyDataset } from '../types/football';
+import type {
+  AiReviewLedgerDataset,
+  DatasetIndex,
+  MatchHubDataset,
+  MonthlyDataset,
+} from '../types/football';
 
 export type DataSourceMode = 'remote' | 'local';
 
@@ -43,15 +48,21 @@ function isValidDatasetIndex(data: unknown): data is DatasetIndex {
 
 function getIndexFreshnessMs(idx: DatasetIndex): number {
   const hubTs = idx.matchHubGeneratedAt ? Date.parse(idx.matchHubGeneratedAt) : 0;
+  const revTs = idx.aiReviewGeneratedAt ? Date.parse(idx.aiReviewGeneratedAt) : 0;
   const monthTs = idx.availableMonths?.[0]?.generatedAt
     ? Date.parse(idx.availableMonths[0].generatedAt)
     : 0;
-  return Math.max(Number.isFinite(hubTs) ? hubTs : 0, Number.isFinite(monthTs) ? monthTs : 0);
+  return Math.max(
+    Number.isFinite(hubTs) ? hubTs : 0,
+    Number.isFinite(revTs) ? revTs : 0,
+    Number.isFinite(monthTs) ? monthTs : 0
+  );
 }
 
 export interface BootstrapDatasetsResult {
   index: DatasetIndex;
   matchHub: MatchHubDataset | null;
+  aiReviewLedger: AiReviewLedgerDataset | null;
   source: DataSourceMode;
 }
 
@@ -135,28 +146,58 @@ export async function loadBootstrapDatasets(): Promise<BootstrapDatasetsResult> 
     String(fiveMinBucket);
   const hubQuery = `?v=${encodeURIComponent(hubVersion)}`;
 
+  const revVersion =
+    chosenIndex.aiReviewGeneratedAt ||
+    chosenIndex.matchHubGeneratedAt ||
+    String(fiveMinBucket);
+  const revQuery = `?v=${encodeURIComponent(revVersion)}`;
+
   let matchHub: MatchHubDataset | null = null;
+  let aiReviewLedger: AiReviewLedgerDataset | null = null;
+
   if (chosenSource === 'remote' && remoteBase) {
-    matchHub = await fetchJsonWithTimeout<MatchHubDataset>(
-      `${remoteBase}/match_hub.json${hubQuery}`,
-      10_000
-    ).catch(async (err) => {
-      console.warn('[DataLoader] Remote match_hub.json failed, falling back to ./data/match_hub.json:', err);
-      return fetchJsonWithTimeout<MatchHubDataset>(
+    const [hubRes, ledgerRes] = await Promise.all([
+      fetchJsonWithTimeout<MatchHubDataset>(
+        `${remoteBase}/match_hub.json${hubQuery}`,
+        10_000
+      ).catch(async (err) => {
+        console.warn('[DataLoader] Remote match_hub.json failed, falling back to ./data/match_hub.json:', err);
+        return fetchJsonWithTimeout<MatchHubDataset>(
+          `${LOCAL_DATA_BASE}/match_hub.json${hubQuery}`,
+          10_000
+        ).catch(() => null);
+      }),
+      fetchJsonWithTimeout<AiReviewLedgerDataset>(
+        `${remoteBase}/ai_review_ledger.json${revQuery}`,
+        10_000
+      ).catch(async () =>
+        fetchJsonWithTimeout<AiReviewLedgerDataset>(
+          `${LOCAL_DATA_BASE}/ai_review_ledger.json${revQuery}`,
+          10_000
+        ).catch(() => null)
+      ),
+    ]);
+    matchHub = hubRes;
+    aiReviewLedger = ledgerRes;
+  } else {
+    const [hubRes, ledgerRes] = await Promise.all([
+      fetchJsonWithTimeout<MatchHubDataset>(
         `${LOCAL_DATA_BASE}/match_hub.json${hubQuery}`,
         10_000
-      ).catch(() => null);
-    });
-  } else {
-    matchHub = await fetchJsonWithTimeout<MatchHubDataset>(
-      `${LOCAL_DATA_BASE}/match_hub.json${hubQuery}`,
-      10_000
-    ).catch(() => null);
+      ).catch(() => null),
+      fetchJsonWithTimeout<AiReviewLedgerDataset>(
+        `${LOCAL_DATA_BASE}/ai_review_ledger.json${revQuery}`,
+        10_000
+      ).catch(() => null),
+    ]);
+    matchHub = hubRes;
+    aiReviewLedger = ledgerRes;
   }
 
   return {
     index: chosenIndex,
     matchHub,
+    aiReviewLedger,
     source: chosenSource,
   };
 }

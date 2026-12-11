@@ -230,6 +230,7 @@ export interface MonthlyDataset {
 export interface DatasetIndex {
   latestMonth: string;
   matchHubGeneratedAt?: string | null;
+  aiReviewGeneratedAt?: string | null;
   availableMonths: {
     month: string;
     label: string;
@@ -298,6 +299,10 @@ export interface MatchPrediction {
   valueEdgePct: number;
   topScores: ExactScoreProb[];
   insight: string;
+  baselinePickCode?: string;
+  baselinePickLabel?: string;
+  appliedExperiences?: string[];
+  riskTags?: string[];
 }
 
 export interface MatchSettlement {
@@ -509,6 +514,16 @@ export interface SmartParlay {
   legs: SmartParlayLeg[];
 }
 
+export interface AiReviewSummaryMeta {
+  totalReviewed: number;
+  baselineErrorRatePct: number;
+  calibratedErrorRatePct: number;
+  errorRateReductionPct: number;
+  upcomingCalibratedCount: number;
+  upcomingModifiedPicksCount: number;
+  topLessonSummary: string;
+}
+
 export interface MatchHubDataset {
   generatedAt: string;
   basedOnCardMonth: string;
@@ -520,6 +535,7 @@ export interface MatchHubDataset {
     valueMatchIds: string[];
     smartParlays: SmartParlay[];
   };
+  aiReviewSummary?: AiReviewSummaryMeta;
   leagueHubs: Record<LeagueId, LeagueHubData>;
   matches: MatchItem[];
 }
@@ -550,4 +566,237 @@ export interface SavedSimSlip {
     oddsMap: Record<SimOutcomeCode, number>;
     isBanker: boolean;
   }[];
+}
+
+/* ============================================================================
+ * Post-Match AI Comparison, Root-Cause Attribution & Experience Evolution Types
+ * ========================================================================== */
+
+export type DiscrepancyLevel = 'exact' | 'minor' | 'major' | 'upset';
+
+export type PrimaryPickVerdict = 'hit' | 'hedged_hit' | 'miss' | 'banker_upset';
+
+export interface AiErrorCauseItem {
+  code: string;
+  label: string;
+  category: string;
+  evidence: string;
+  weight: number;
+}
+
+export interface MatchReviewRecord {
+  matchId: string;
+  issueCode: string;
+  dateBj: string;
+  timeBj: string;
+  leagueId: LeagueId;
+  leagueName: string;
+  roundLabel: string;
+  homeClubId: string;
+  homeNameZh: string;
+  awayClubId: string;
+  awayNameZh: string;
+  snapshotSource: 'frozen_prematch' | 'walk_forward' | 'live_auto';
+  actual: {
+    homeScore: number;
+    awayScore: number;
+    htHomeScore: number;
+    htAwayScore: number;
+    scoreText: string;
+    resultCode: SimOutcomeCode;
+    resultLabel: string;
+    totalGoals: number;
+    over25: boolean;
+    btts: boolean;
+    asianResult: 'win' | 'push' | 'loss';
+    ouResult: 'over' | 'push' | 'under';
+    homeRedCards: number;
+    awayRedCards: number;
+    shots: [number, number];
+    shotsOnTarget: [number, number];
+    possession: [number, number];
+  };
+  predicted: {
+    pickCode: string;
+    pickLabel: string;
+    confidence: number;
+    isBanker: boolean;
+    homeXg: number;
+    awayXg: number;
+    totalXg: number;
+    homeWinProb: number;
+    drawProb: number;
+    awayWinProb: number;
+    over25Prob: number;
+    bttsProb: number;
+    asianLine: number;
+    asianLineZh: string;
+    valuePick: SimOutcomeCode | null;
+    valueLabel: string | null;
+    valueEdgePct: number;
+    topScore: string;
+    baselinePickCode?: string;
+    baselinePickLabel?: string;
+  };
+  comparison: {
+    primaryHit: boolean;
+    baselinePrimaryHit: boolean;
+    fixedBaselineError: boolean;
+    primaryVerdict: PrimaryPickVerdict;
+    assignedProbPct: number;
+    brierScore: number;
+    baselineBrierScore: number;
+    xgDiff: number;
+    ouHit: boolean;
+    bttsHit: boolean;
+    ahHit: boolean | null;
+    exactScoreRank: number | null;
+    valueVerdict: 'value_hit' | 'value_trap' | 'none';
+    alignmentScore: number;
+    discrepancyLevel: DiscrepancyLevel;
+  };
+  errorCauses: AiErrorCauseItem[];
+  rootCauseSummary: string;
+  extractedLesson: string;
+}
+
+export interface DailyReviewSummary {
+  dateBj: string;
+  totalMatches: number;
+  hitCount: number;
+  missCount: number;
+  errorRatePct: number;
+  baselineErrorRatePct: number;
+  ouHitRatePct: number;
+  exactScoreTop6Pct: number;
+  exactCount: number;
+  minorCount: number;
+  majorCount: number;
+  upsetCount: number;
+  topErrorCauses: { code: string; label: string; count: number }[];
+  dayTakeaway: string;
+}
+
+export interface AiErrorTaxonomyItem {
+  code: string;
+  label: string;
+  category: string;
+  totalOccurrences: number;
+  primaryMissCount: number;
+  shareOfMissesPct: number;
+  countermeasureRule: string;
+  recentExamples: {
+    matchId: string;
+    dateBj: string;
+    leagueName: string;
+    title: string;
+    pickLabel: string;
+    evidence: string;
+  }[];
+}
+
+export interface AiGlobalExperienceRule {
+  id: string;
+  title: string;
+  triggerCondition: string;
+  action: string;
+  impactSummary: string;
+}
+
+export interface AiLeagueExperienceProfile {
+  leagueId: LeagueId;
+  leagueName: string;
+  matchesReviewed: number;
+  actualAvgGoals: number;
+  baselineAvgXg: number;
+  actualDrawPct: number;
+  goalPaceMultiplier: number;
+  drawScaleMultiplier: number;
+  baselineErrorPct: number;
+  calibratedErrorPct: number;
+  errorDeltaPct: number;
+  keyLesson: string;
+}
+
+export interface AiClubExperienceProfile {
+  clubId: string;
+  clubNameZh: string;
+  leagueId: LeagueId;
+  leagueName: string;
+  logo: string;
+  matchesReviewed: number;
+  aiHitCount: number;
+  aiMissCount: number;
+  aiErrorPct: number;
+  drawRatePct: number;
+  wastefulCount: number;
+  bankerFailCount: number;
+  redCardCount: number;
+  perfResidual: number;
+  goalTempoResidual: number;
+  topErrorCause: string;
+  tags: string[];
+  clubLesson: string;
+}
+
+export interface AiWalkForwardValidation {
+  totalMatches: number;
+  baselineErrorRatePct: number;
+  calibratedErrorRatePct: number;
+  errorRateReductionPct: number;
+  relativeErrorReductionPct: number;
+  fixedMatchesCount: number;
+  baselineSinglePrecisionPct: number;
+  calibratedSinglePrecisionPct: number;
+  baselineBrierScore: number;
+  calibratedBrierScore: number;
+  baselineOuAccuracyPct: number;
+  calibratedOuAccuracyPct: number;
+  baselineBankerErrorPct: number;
+  calibratedBankerErrorPct: number;
+  exactScoreTop6CoveragePct: number;
+  rollingTrend: {
+    periodLabel: string;
+    matches: number;
+    baselineErrorPct: number;
+    calibratedErrorPct: number;
+  }[];
+}
+
+export interface AiReviewLedgerDataset {
+  generatedAt: string;
+  totalReviewed: number;
+  matchdaysReviewed: number;
+  upcomingCalibratedCount: number;
+  upcomingModifiedPicksCount: number;
+  walkForwardValidation: AiWalkForwardValidation;
+  errorTaxonomy: AiErrorTaxonomyItem[];
+  experienceStore: {
+    globalRules: AiGlobalExperienceRule[];
+    leagueProfiles: AiLeagueExperienceProfile[];
+    clubProfiles: AiClubExperienceProfile[];
+  };
+  dailySummaries: DailyReviewSummary[];
+  reviews: MatchReviewRecord[];
+  prematchSnapshots?: Record<string, unknown>;
+}
+
+export interface UserMatchReviewNote {
+  matchId: string;
+  updatedAt: string;
+  customCauseTag?: string;
+  note: string;
+  lessonForNextTime?: string;
+}
+
+export interface CustomExperienceRule {
+  id: string;
+  createdAt: string;
+  scopeType: 'global' | 'league' | 'club';
+  scopeId: string; // 'all' | LeagueId | clubId
+  scopeName: string;
+  sourceMatchId?: string;
+  causeLabel: string;
+  ruleText: string;
+  enabled: boolean;
 }

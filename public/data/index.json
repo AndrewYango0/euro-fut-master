@@ -1,6 +1,6 @@
 {
   "latestMonth": "2026-12",
-  "matchHubGeneratedAt": "2026-12-11T06:39:37.095252+00:00",
+  "matchHubGeneratedAt": "2026-12-11T07:23:46.941316+00:00",
   "availableMonths": [
     {
       "month": "2026-12",
@@ -53,5 +53,6 @@
       "generatedAt": "2026-12-11T06:39:33.349059+00:00",
       "weeklyIntel": null
     }
-  ]
+  ],
+  "aiReviewGeneratedAt": "2026-12-11T07:23:46.941316+00:00"
 }

@@ -1,9 +1,12 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
   BarChart3,
+  BrainCircuit,
   CalendarClock,
+  CheckCircle2,
+  ClipboardCheck,
   Compass,
   Flame,
   GitCompare,
@@ -15,11 +18,15 @@ import {
   X,
 } from 'lucide-react';
 import {
+  AiClubExperienceProfile,
   ClubSummary,
+  CustomExperienceRule,
   FutCard,
   LeagueHubData,
   MatchItem,
+  MatchReviewRecord,
   SimOutcomeCode,
+  UserMatchReviewNote,
 } from '../types/football';
 import { buildBestLineupForClub } from '../utils/lineupBuilder';
 
@@ -37,9 +44,17 @@ interface MatchAnalysisModalProps {
   onSelectCard: (card: FutCard) => void;
   onJumpToClub: (clubId: string) => void;
   onSendToPk: (cardsToCompare: FutCard[]) => void;
+  reviewRecord?: MatchReviewRecord | null;
+  userReviewNote?: UserMatchReviewNote | null;
+  matchingCustomRules?: CustomExperienceRule[];
+  homeClubExp?: AiClubExperienceProfile | null;
+  awayClubExp?: AiClubExperienceProfile | null;
+  onSaveReviewNote?: (note: UserMatchReviewNote) => void;
+  onAddCustomRule?: (rule: CustomExperienceRule) => void;
+  onJumpToReviewCenter?: (dateBj?: string) => void;
 }
 
-type ModalTab = 'lineup' | 'h2h' | 'odds' | 'events';
+type ModalTab = 'lineup' | 'h2h' | 'odds' | 'events' | 'review';
 
 function OddsTrendValue({ openVal, closeVal }: { openVal: number; closeVal: number }) {
   const diff = Number((closeVal - openVal).toFixed(2));
@@ -74,9 +89,34 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
   onSelectCard,
   onJumpToClub,
   onSendToPk,
+  reviewRecord,
+  userReviewNote,
+  matchingCustomRules = [],
+  homeClubExp,
+  awayClubExp,
+  onSaveReviewNote,
+  onAddCustomRule,
+  onJumpToReviewCenter,
 }) => {
   const [activeTab, setActiveTab] = useState<ModalTab>('lineup');
   const [sameVenueOnly, setSameVenueOnly] = useState<boolean>(false);
+  const [noteInput, setNoteInput] = useState<string>('');
+  const [causeTagInput, setCauseTagInput] = useState<string>('');
+  const [lessonInput, setLessonInput] = useState<string>('');
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!match) return;
+    if (activeTab === 'review' && match.status !== 'post') {
+      setActiveTab('lineup');
+    }
+    setNoteInput(userReviewNote?.note || reviewRecord?.rootCauseSummary || '');
+    setCauseTagInput(
+      userReviewNote?.customCauseTag || reviewRecord?.errorCauses[0]?.label || '赛后实况复盘'
+    );
+    setLessonInput(userReviewNote?.lessonForNextTime || reviewRecord?.extractedLesson || '');
+    setSavedNotice(null);
+  }, [match?.id]);
 
   const cardById = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards]);
   const homeClub = useMemo(
@@ -385,6 +425,17 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
                   label: `事件与技术统计${match.events.length ? ` (${match.events.length})` : ''}`,
                   icon: Activity,
                 },
+                ...(match.status === 'post' && reviewRecord
+                  ? [
+                      {
+                        id: 'review',
+                        label: reviewRecord.comparison.primaryHit
+                          ? `AI赛后比对 (✓吻合 ${reviewRecord.comparison.alignmentScore}分)`
+                          : `AI赛后比对 (✗出入复盘)`,
+                        icon: ClipboardCheck,
+                      },
+                    ]
+                  : []),
               ].map((t) => {
                 const Icon = t.icon;
                 const active = activeTab === t.id;
@@ -433,28 +484,110 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
 
         {/* Scrollable Modal Body */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
-          {/* AI Tactical Summary Strip */}
-          <div className="rounded-xl bg-gradient-to-r from-amber-500/10 via-slate-900 to-sky-500/10 border border-amber-400/25 p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <div className="flex items-start gap-2.5">
-              <Sparkles className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-              <div className="text-xs text-slate-200 leading-relaxed">
-                <strong className="text-amber-300 mr-1.5">AI 赛前战术锦囊:</strong>
-                {match.prediction.insight}
+          {/* AI Tactical Summary Strip + Historical Experience Injection / Post-Match Verification */}
+          <div className="rounded-xl bg-gradient-to-r from-amber-500/10 via-slate-900 to-sky-500/10 border border-amber-400/25 p-3.5 space-y-2.5">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <Sparkles className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <div className="text-xs text-slate-200 leading-relaxed">
+                  <strong className="text-amber-300 mr-1.5">AI 赛前战术锦囊:</strong>
+                  {match.prediction.insight}
+                  {match.prediction.baselinePickCode &&
+                    match.prediction.baselinePickCode !== match.prediction.pickCode && (
+                      <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/35 text-emerald-300 text-[10px] font-extrabold">
+                        经验纠偏: 基线【{match.prediction.baselinePickLabel}】→ 校准【
+                        {match.prediction.pickLabel}】
+                      </span>
+                    )}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {match.status === 'post' && reviewRecord && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('review')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-extrabold cursor-pointer ${
+                      reviewRecord.comparison.primaryHit
+                        ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-300'
+                        : 'bg-rose-500/20 border-rose-400/45 text-rose-300'
+                    }`}
+                  >
+                    <BrainCircuit className="w-3.5 h-3.5" />
+                    {reviewRecord.comparison.primaryHit
+                      ? `赛后比对：主推命中 (${reviewRecord.comparison.alignmentScore}分)`
+                      : '赛后比对：存在出入 · 查看错因'}
+                  </button>
+                )}
+                {homeTopStar && awayTopStar && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSendToPk([homeTopStar, awayTopStar]);
+                      onClose();
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-amber-400/40 text-amber-300 text-xs font-bold shrink-0 cursor-pointer"
+                  >
+                    <GitCompare className="w-3.5 h-3.5" />
+                    头牌球星一键 PK ({homeTopStar.nameZh || homeTopStar.shortName} vs{' '}
+                    {awayTopStar.nameZh || awayTopStar.shortName})
+                  </button>
+                )}
               </div>
             </div>
-            {homeTopStar && awayTopStar && (
-              <button
-                type="button"
-                onClick={() => {
-                  onSendToPk([homeTopStar, awayTopStar]);
-                  onClose();
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-amber-400/40 text-amber-300 text-xs font-bold shrink-0 cursor-pointer"
-              >
-                <GitCompare className="w-3.5 h-3.5" />
-                头牌球星一键 PK ({homeTopStar.nameZh || homeTopStar.shortName} vs{' '}
-                {awayTopStar.nameZh || awayTopStar.shortName})
-              </button>
+
+            {/* Active Experience Lessons & Risk Tags for Upcoming/In-Progress Matches */}
+            {((match.prediction.appliedExperiences &&
+              match.prediction.appliedExperiences.length > 0) ||
+              (match.prediction.riskTags && match.prediction.riskTags.length > 0) ||
+              matchingCustomRules.length > 0 ||
+              (match.status !== 'post' && (homeClubExp?.tags.length || awayClubExp?.tags.length))) && (
+              <div className="pt-2 border-t border-slate-800/80 space-y-1.5 text-[11px]">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1 font-extrabold text-emerald-300">
+                    <BrainCircuit className="w-3.5 h-3.5" />
+                    历史复盘经验库注入:
+                  </span>
+                  {(match.prediction.riskTags || []).map((tag) => (
+                    <span
+                      key={tag}
+                      className="px-2 py-0.5 rounded bg-amber-400/15 border border-amber-400/30 text-amber-300 font-bold text-[10px]"
+                    >
+                      {tag}
+                    </span>
+                  ))}
+                  {match.status !== 'post' &&
+                    [homeClubExp, awayClubExp].map((cp) =>
+                      cp && cp.aiMissCount > 0 ? (
+                        <span
+                          key={cp.clubId}
+                          className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-300 text-[10px]"
+                        >
+                          {cp.clubNameZh}历史AI失误率 {cp.aiErrorPct}% ({cp.topErrorCause})
+                        </span>
+                      ) : null
+                    )}
+                </div>
+
+                {match.prediction.appliedExperiences &&
+                  match.prediction.appliedExperiences.length > 0 && (
+                    <ul className="space-y-0.5 text-slate-300 pl-4 list-disc">
+                      {match.prediction.appliedExperiences.map((exp, idx) => (
+                        <li key={idx}>{exp}</li>
+                      ))}
+                    </ul>
+                  )}
+
+                {matchingCustomRules.length > 0 && (
+                  <div className="rounded-lg bg-sky-500/10 border border-sky-400/30 px-2.5 py-1.5 text-sky-200 space-y-0.5">
+                    {matchingCustomRules.map((cr) => (
+                      <div key={cr.id}>
+                        <strong>★ 自定义避坑经验 [{cr.scopeName}]：</strong>
+                        {cr.ruleText}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             )}
           </div>
 
@@ -1310,6 +1443,348 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
                         </div>
                       );
                     })}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 5: Post-Match AI vs Actual Comparison, Error Root-Cause & Experience Extraction */}
+          {activeTab === 'review' && reviewRecord && (
+            <div className="space-y-5">
+              {/* Top Verdict Banner */}
+              <div
+                className={`rounded-2xl border p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 ${
+                  reviewRecord.comparison.primaryHit
+                    ? 'bg-emerald-950/35 border-emerald-500/40'
+                    : 'bg-rose-950/35 border-rose-500/40'
+                }`}
+              >
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span
+                      className={`px-2.5 py-0.5 rounded-lg font-extrabold ${
+                        reviewRecord.comparison.primaryHit
+                          ? 'bg-emerald-500/25 text-emerald-300'
+                          : 'bg-rose-500/25 text-rose-300'
+                      }`}
+                    >
+                      {reviewRecord.comparison.discrepancyLevel === 'exact'
+                        ? '✓ AI 分析与当日实况完全吻合'
+                        : reviewRecord.comparison.discrepancyLevel === 'minor'
+                        ? '△ 胜平负命中 · 进球节奏局部出入'
+                        : reviewRecord.comparison.discrepancyLevel === 'upset'
+                        ? '✗ 重大冷门 / 稳胆预测出入'
+                        : '✗ 胜平负方向出现出入'}
+                    </span>
+                    <span className="text-slate-300">
+                      综合契合度:{' '}
+                      <strong className="font-fut text-base text-amber-300">
+                        {reviewRecord.comparison.alignmentScore}
+                      </strong>{' '}
+                      / 100
+                    </span>
+                    {reviewRecord.comparison.fixedBaselineError && (
+                      <span className="px-2 py-0.5 rounded bg-amber-400/20 text-amber-300 font-bold">
+                        ★ 历史经验校准成功挽救原基线({reviewRecord.predicted.baselinePickLabel})失误
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-200 leading-relaxed">
+                    {reviewRecord.rootCauseSummary}
+                  </p>
+                </div>
+
+                {onJumpToReviewCenter && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onJumpToReviewCenter(reviewRecord.dateBj);
+                      onClose();
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-amber-300 shrink-0 cursor-pointer"
+                  >
+                    查看 {reviewRecord.dateBj} 当日全量比对档案 →
+                  </button>
+                )}
+              </div>
+
+              {/* 6-Dimension AI vs Actual Side-by-Side Table */}
+              <div className="rounded-xl bg-slate-900/90 border border-slate-800 p-4 space-y-3">
+                <h4 className="text-xs font-extrabold text-white">
+                  AI 赛前各维度推演 vs 当天比赛实际情况逐项比对表
+                </h4>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs text-left">
+                    <thead>
+                      <tr className="text-[11px] text-slate-400 border-b border-slate-800">
+                        <th className="py-2 pr-3">比对维度</th>
+                        <th className="py-2 px-3">AI 赛前分析预测</th>
+                        <th className="py-2 px-3">当天比赛实际情况</th>
+                        <th className="py-2 pl-3 text-right">是否有出入</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/70">
+                      <tr>
+                        <td className="py-2.5 pr-3 font-bold text-slate-300">胜平负主推方向</td>
+                        <td className="py-2.5 px-3 text-amber-300 font-bold">
+                          {reviewRecord.predicted.pickLabel} ({reviewRecord.predicted.pickCode}) · 置信{' '}
+                          {reviewRecord.predicted.confidence}%
+                          {reviewRecord.predicted.isBanker ? ' [稳胆]' : ''}
+                        </td>
+                        <td className="py-2.5 px-3 text-white font-bold">
+                          {reviewRecord.actual.scoreText} ({reviewRecord.actual.resultLabel} · 半场{' '}
+                          {reviewRecord.actual.htHomeScore}:{reviewRecord.actual.htAwayScore})
+                        </td>
+                        <td className="py-2.5 pl-3 text-right font-extrabold">
+                          {reviewRecord.comparison.primaryHit ? (
+                            <span className="text-emerald-400">✓ 无出入 (命中)</span>
+                          ) : (
+                            <span className="text-rose-400">✗ 有出入 (未命中)</span>
+                          )}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="py-2.5 pr-3 font-bold text-slate-300">三项胜率与概率校准</td>
+                        <td className="py-2.5 px-3 font-mono text-slate-200">
+                          主{reviewRecord.predicted.homeWinProb}% / 平{reviewRecord.predicted.drawProb}% / 客
+                          {reviewRecord.predicted.awayWinProb}%
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-200">
+                          AI 给实际【{reviewRecord.actual.resultLabel}】分配概率{' '}
+                          <strong className="font-mono">{reviewRecord.comparison.assignedProbPct}%</strong>{' '}
+                          (Brier {reviewRecord.comparison.brierScore})
+                        </td>
+                        <td className="py-2.5 pl-3 text-right font-bold">
+                          {reviewRecord.comparison.assignedProbPct >= 35 ? (
+                            <span className="text-emerald-400">✓ 高概率区间兑现</span>
+                          ) : reviewRecord.comparison.assignedProbPct >= 23 ? (
+                            <span className="text-amber-300">△ 次选概率打出</span>
+                          ) : (
+                            <span className="text-rose-400">✗ 低概率冷门爆出</span>
+                          )}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="py-2.5 pr-3 font-bold text-slate-300">泊松预期进球 & 大小2.5球</td>
+                        <td className="py-2.5 px-3 font-mono text-slate-200">
+                          {reviewRecord.predicted.homeXg.toFixed(2)} :{' '}
+                          {reviewRecord.predicted.awayXg.toFixed(2)} (总 {reviewRecord.predicted.totalXg}球 ·
+                          大球率 {reviewRecord.predicted.over25Prob}%)
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-200">
+                          总进球 <strong>{reviewRecord.actual.totalGoals}</strong> 球 · 射门{' '}
+                          {reviewRecord.actual.shots[0]}({reviewRecord.actual.shotsOnTarget[0]}):
+                          {reviewRecord.actual.shots[1]}({reviewRecord.actual.shotsOnTarget[1]})
+                        </td>
+                        <td className="py-2.5 pl-3 text-right font-bold">
+                          {reviewRecord.comparison.ouHit ? (
+                            <span className="text-emerald-400">✓ 大小球节奏一致</span>
+                          ) : (
+                            <span className="text-amber-300">
+                              ✗ 大小球相反 (差{' '}
+                              {reviewRecord.comparison.xgDiff >= 0
+                                ? `+${reviewRecord.comparison.xgDiff}`
+                                : reviewRecord.comparison.xgDiff}{' '}
+                              球)
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="py-2.5 pr-3 font-bold text-slate-300">亚盘让球倾向</td>
+                        <td className="py-2.5 px-3 text-slate-200">
+                          盘口 {reviewRecord.predicted.asianLineZh} · 预期净胜{' '}
+                          {(reviewRecord.predicted.homeXg - reviewRecord.predicted.awayXg >= 0
+                            ? '+'
+                            : '') +
+                            (reviewRecord.predicted.homeXg - reviewRecord.predicted.awayXg).toFixed(2)}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-200">
+                          主队视角盘果：
+                          <strong>
+                            {reviewRecord.actual.asianResult === 'win'
+                              ? '赢盘'
+                              : reviewRecord.actual.asianResult === 'loss'
+                              ? '输盘'
+                              : '走水'}
+                          </strong>
+                        </td>
+                        <td className="py-2.5 pl-3 text-right font-bold">
+                          {reviewRecord.comparison.ahHit === null ? (
+                            <span className="text-slate-400">- 整数盘走水</span>
+                          ) : reviewRecord.comparison.ahHit ? (
+                            <span className="text-emerald-400">✓ 盘路倾向吻合</span>
+                          ) : (
+                            <span className="text-rose-400">✗ 盘路倾向相反</span>
+                          )}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="py-2.5 pr-3 font-bold text-slate-300">Dixon-Coles 波胆比分</td>
+                        <td className="py-2.5 px-3 font-mono text-slate-200">
+                          首选 {reviewRecord.predicted.topScore} (Top6 矩阵覆盖)
+                        </td>
+                        <td className="py-2.5 px-3 font-mono text-white font-bold">
+                          实际比分 {reviewRecord.actual.scoreText}
+                        </td>
+                        <td className="py-2.5 pl-3 text-right font-bold">
+                          {reviewRecord.comparison.exactScoreRank === 1 ? (
+                            <span className="text-emerald-400">★ 首选波胆精准命中</span>
+                          ) : reviewRecord.comparison.exactScoreRank ? (
+                            <span className="text-emerald-300">
+                              ✓ Top{reviewRecord.comparison.exactScoreRank} 波胆覆盖
+                            </span>
+                          ) : (
+                            <span className="text-amber-300">△ 超出常规Top6比分</span>
+                          )}
+                        </td>
+                      </tr>
+                      {reviewRecord.predicted.valuePick && (
+                        <tr>
+                          <td className="py-2.5 pr-3 font-bold text-slate-300">指数价值偏差博弈</td>
+                          <td className="py-2.5 px-3 text-sky-300 font-bold">
+                            搏{reviewRecord.predicted.valueLabel} (+
+                            {reviewRecord.predicted.valueEdgePct}%)
+                          </td>
+                          <td className="py-2.5 px-3 text-slate-200">
+                            实际打出 {reviewRecord.actual.resultLabel}
+                          </td>
+                          <td className="py-2.5 pl-3 text-right font-bold">
+                            {reviewRecord.comparison.valueVerdict === 'value_hit' ? (
+                              <span className="text-emerald-400">★ 价值冷门成功兑现</span>
+                            ) : (
+                              <span className="text-rose-400">✗ 伪价值陷阱 (市场正确)</span>
+                            )}
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Error Causes & Extracted Lesson + Manual Review Persistence Form */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div className="rounded-xl bg-slate-900/90 border border-slate-800 p-4 space-y-3">
+                  <h4 className="text-xs font-extrabold text-amber-300">
+                    系统自动诊断错因与后续经验总结
+                  </h4>
+                  {reviewRecord.errorCauses.length === 0 ? (
+                    <p className="text-xs text-emerald-300">
+                      本场 AI 各核心维度与比赛实况完全一致，无预测失误项，已作为正向样本强化参数权重。
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {reviewRecord.errorCauses.map((c) => (
+                        <div
+                          key={c.code}
+                          className="rounded-lg bg-slate-950 border border-rose-500/30 p-2.5 text-xs space-y-1"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-extrabold text-rose-300">{c.label}</span>
+                            <span className="px-1.5 py-0.2 rounded bg-slate-800 text-[10px] text-slate-300">
+                              {c.category}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-300 leading-relaxed">{c.evidence}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div className="rounded-xl bg-amber-400/10 border border-amber-400/30 p-3 text-xs text-amber-200 leading-relaxed">
+                    <strong>已沉淀后续经验：</strong>
+                    {reviewRecord.extractedLesson}
+                  </div>
+                </div>
+
+                {onSaveReviewNote && (
+                  <div className="rounded-xl bg-slate-900/90 border border-slate-800 p-4 space-y-3">
+                    <h4 className="text-xs font-extrabold text-sky-300">
+                      保存本场比对复盘笔记 & 沉淀自定义球队经验
+                    </h4>
+                    <div className="space-y-2 text-xs">
+                      <input
+                        type="text"
+                        value={causeTagInput}
+                        onChange={(e) => setCauseTagInput(e.target.value)}
+                        placeholder="复盘标签（如：主队破密防乏力 / 轮换留力）"
+                        className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white"
+                      />
+                      <textarea
+                        rows={2}
+                        value={noteInput}
+                        onChange={(e) => setNoteInput(e.target.value)}
+                        placeholder="补充本场 AI 分析与实际场面出入的具体原因..."
+                        className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white"
+                      />
+                      <textarea
+                        rows={2}
+                        value={lessonInput}
+                        onChange={(e) => setLessonInput(e.target.value)}
+                        placeholder="总结为后续该球队比赛的分析避坑经验..."
+                        className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-amber-400/35 text-white"
+                      />
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nowStr = new Date().toLocaleString('zh-CN', { hour12: false });
+                            onSaveReviewNote({
+                              matchId: match.id,
+                              updatedAt: nowStr,
+                              customCauseTag: causeTagInput.trim() || undefined,
+                              note: noteInput.trim(),
+                              lessonForNextTime: lessonInput.trim() || undefined,
+                            });
+                            setSavedNotice('已保存本场比对复盘记录！');
+                          }}
+                          className="px-3.5 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-200 font-bold cursor-pointer"
+                        >
+                          仅保存复盘记录
+                        </button>
+                        {onAddCustomRule && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nowStr = new Date().toLocaleString('zh-CN', { hour12: false });
+                              onSaveReviewNote({
+                                matchId: match.id,
+                                updatedAt: nowStr,
+                                customCauseTag: causeTagInput.trim() || undefined,
+                                note: noteInput.trim(),
+                                lessonForNextTime: lessonInput.trim() || undefined,
+                              });
+                              if (lessonInput.trim()) {
+                                onAddCustomRule({
+                                  id: `modal_rule_${match.id}_${Date.now()}`,
+                                  createdAt: nowStr,
+                                  scopeType: 'club',
+                                  scopeId: match.homeClubId,
+                                  scopeName: match.homeNameZh,
+                                  sourceMatchId: match.id,
+                                  causeLabel: causeTagInput.trim() || '赛后复盘提炼',
+                                  ruleText: lessonInput.trim(),
+                                  enabled: true,
+                                });
+                              }
+                              setSavedNotice(
+                                `已保存复盘并同步写入【${match.homeNameZh}】后续比赛避坑经验库！`
+                              );
+                            }}
+                            className="px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold cursor-pointer"
+                          >
+                            保存并加入后续比赛经验库
+                          </button>
+                        )}
+                      </div>
+                      {savedNotice && (
+                        <div className="flex items-center gap-1.5 text-[11px] text-emerald-300 pt-1">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          {savedNotice}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
