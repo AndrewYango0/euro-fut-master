@@ -1,0 +1,167 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Oswald', 'Barlow Condensed', 'Noto Sans SC', system-ui, sans-serif;
+    --font-condensed: 'Barlow Condensed', 'Oswald', 'Noto Sans SC', system-ui, sans-serif;
+    --font-sans: 'Noto Sans SC', system-ui, -apple-system, sans-serif;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #070b14;
+    background-image:
+      radial-gradient(ellipse 80% 50% at 50% -15%, rgba(234, 179, 8, 0.12), transparent),
+      radial-gradient(ellipse 60% 40% at 85% 20%, rgba(59, 130, 246, 0.08), transparent),
+      radial-gradient(ellipse 60% 40% at 15% 70%, rgba(168, 85, 247, 0.07), transparent);
+    min-height: 100vh;
+  }
+}
+
+.font-fut {
+  font-family: var(--font-display);
+}
+
+.font-fut-cond {
+  font-family: var(--font-condensed);
+}
+
+/* Authentic FIFA / EA FC Shield Shape via polygon/SVG-friendly clip-path */
+.fut-shield-clip {
+  clip-path: polygon(
+    10% 3%,
+    28% 3%,
+    36% 0%,
+    64% 0%,
+    72% 3%,
+    90% 3%,
+    100% 11%,
+    100% 79%,
+    93% 88%,
+    50% 100%,
+    7% 88%,
+    0% 79%,
+    0% 11%
+  );
+}
+
+/* Rarity Card Gradients & Textures */
+.fut-bg-potm {
+  background:
+    radial-gradient(circle at 72% 24%, rgba(244, 114, 182, 0.48) 0%, transparent 45%),
+    radial-gradient(circle at 22% 72%, rgba(56, 189, 248, 0.35) 0%, transparent 50%),
+    linear-gradient(145deg, #2e094e 0%, #4c117a 28%, #1e0b36 58%, #3b0764 82%, #701a75 100%);
+}
+
+.fut-bg-totw {
+  background:
+    radial-gradient(circle at 75% 22%, rgba(250, 204, 21, 0.35) 0%, transparent 45%),
+    repeating-linear-gradient(
+      -35deg,
+      rgba(250, 204, 21, 0.05) 0px,
+      rgba(250, 204, 21, 0.05) 3px,
+      transparent 3px,
+      transparent 11px
+    ),
+    linear-gradient(155deg, #1b1b22 0%, #0d0d11 38%, #18150e 70%, #2e240c 100%);
+}
+
+.fut-bg-gold-rare {
+  background:
+    radial-gradient(circle at 75% 20%, rgba(255, 251, 214, 0.65) 0%, transparent 42%),
+    repeating-linear-gradient(
+      125deg,
+      rgba(255, 255, 255, 0.07) 0px,
+      rgba(255, 255, 255, 0.07) 2px,
+      transparent 2px,
+      transparent 9px
+    ),
+    linear-gradient(150deg, #fce588 0%, #eab308 32%, #ca8a04 65%, #facc15 86%, #a16207 100%);
+}
+
+.fut-bg-gold-common {
+  background:
+    radial-gradient(circle at 65% 25%, rgba(254, 240, 138, 0.4) 0%, transparent 50%),
+    linear-gradient(160deg, #e7c96b 0%, #c69f3b 45%, #9e7922 85%, #b89130 100%);
+}
+
+.fut-bg-silver-rare {
+  background:
+    radial-gradient(circle at 75% 22%, rgba(255, 255, 255, 0.7) 0%, transparent 42%),
+    repeating-linear-gradient(
+      125deg,
+      rgba(255, 255, 255, 0.08) 0px,
+      rgba(255, 255, 255, 0.08) 2px,
+      transparent 2px,
+      transparent 10px
+    ),
+    linear-gradient(150deg, #f1f5f9 0%, #cbd5e1 35%, #94a3b8 68%, #e2e8f0 88%, #64748b 100%);
+}
+
+.fut-bg-bronze-rare {
+  background:
+    radial-gradient(circle at 70% 22%, rgba(254, 215, 170, 0.5) 0%, transparent 45%),
+    linear-gradient(150deg, #e6a97c 0%, #b87344 40%, #854d27 75%, #c27d4e 100%);
+}
+
+.fut-bg-coach-elite {
+  background:
+    radial-gradient(circle at 75% 20%, rgba(56, 189, 248, 0.35) 0%, transparent 45%),
+    radial-gradient(circle at 20% 80%, rgba(250, 204, 21, 0.25) 0%, transparent 50%),
+    linear-gradient(150deg, #0b1d3a 0%, #102a54 35%, #09152b 70%, #1d3b6e 100%);
+}
+
+.fut-bg-coach-pro {
+  background:
+    radial-gradient(circle at 70% 25%, rgba(148, 163, 184, 0.3) 0%, transparent 45%),
+    linear-gradient(150deg, #162436 0%, #1e293b 45%, #0f172a 85%, #26354d 100%);
+}
+
+/* Foil Holo Sweep on Hover */
+.fut-holo-sheen {
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.26) 45%,
+    rgba(255, 255, 255, 0.45) 50%,
+    rgba(255, 255, 255, 0.22) 55%,
+    transparent 80%
+  );
+  background-size: 240% 240%;
+  background-position: 180% 0%;
+  transition: background-position 0.65s ease, opacity 0.35s ease;
+}
+
+.group:hover .fut-holo-sheen {
+  background-position: -40% 0%;
+}
+
+/* Tactical Pitch Grass Pattern */
+.pitch-turf {
+  background-color: #0d3b26;
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 255, 255, 0.035) 0px,
+      rgba(255, 255, 255, 0.035) 38px,
+      transparent 38px,
+      transparent 76px
+    ),
+    radial-gradient(circle at 50% 50%, rgba(16, 185, 129, 0.16), rgba(6, 40, 25, 0.92));
+}
+
+/* Custom thin dark scrollbar */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: #090e1a;
+}
+::-webkit-scrollbar-thumb {
+  background: #1e293b;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #334155;
+}

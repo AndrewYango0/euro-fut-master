@@ -1,0 +1,428 @@
+import React, { useState } from 'react';
+import { Shield, Sparkles, TrendingDown, TrendingUp } from 'lucide-react';
+import { FutCard } from '../types/football';
+import { getAttributeLabels, RARITY_THEMES } from '../utils/cardTheme';
+
+interface FutCardViewProps {
+  card: FutCard;
+  size?: 'sm' | 'md' | 'lg';
+  onClick?: (card: FutCard) => void;
+  selected?: boolean;
+  onCompareToggle?: (card: FutCard, e: React.MouseEvent) => void;
+  isCompared?: boolean;
+  cardRef?: React.Ref<HTMLDivElement>;
+}
+
+export const FutCardView: React.FC<FutCardViewProps> = ({
+  card,
+  size = 'md',
+  onClick,
+  selected = false,
+  onCompareToggle,
+  isCompared = false,
+  cardRef,
+}) => {
+  const [imgFailed, setImgFailed] = useState(false);
+  const [clubFailed, setClubFailed] = useState(false);
+  const [flagFailed, setFlagFailed] = useState(false);
+
+  const theme = RARITY_THEMES[card.rarity] || RARITY_THEMES.gold_common;
+  const attrLabels = getAttributeLabels(card);
+
+  const initials = card.shortName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((s) => s[0]?.toUpperCase())
+    .join('');
+
+  // Compact tactical pitch card
+  if (size === 'sm') {
+    return (
+      <div
+        ref={cardRef}
+        onClick={() => onClick?.(card)}
+        className={`group relative w-[104px] h-[146px] select-none cursor-pointer transition-transform duration-200 hover:-translate-y-1.5 ${
+          selected ? 'scale-105 ring-2 ring-amber-400 rounded-xl' : ''
+        }`}
+      >
+        <div
+          className={`relative w-full h-full fut-shield-clip ${theme.bgClass} ${theme.glowClass} p-2 flex flex-col justify-between overflow-hidden`}
+        >
+          <div className="fut-holo-sheen pointer-events-none absolute inset-0 opacity-60" />
+          <svg
+            viewBox="0 0 100 140"
+            className="pointer-events-none absolute inset-0 w-full h-full"
+            preserveAspectRatio="none"
+          >
+            <polygon
+              points="10,4.2 28,4.2 36,0 64,0 72,4.2 90,4.2 100,15.4 100,110.6 93,123.2 50,140 7,123.2 0,110.6 0,15.4"
+              fill="none"
+              stroke={theme.borderStroke}
+              strokeOpacity="0.65"
+              strokeWidth="2.2"
+            />
+          </svg>
+
+          <div className="relative z-10 flex items-start justify-between">
+            <div className={`leading-none ${theme.textPrimary}`}>
+              <div className="font-fut text-[22px] font-bold tracking-tight leading-none">
+                {card.ovr}
+              </div>
+              <div className="font-fut-cond text-[10px] font-bold uppercase tracking-wider opacity-90">
+                {card.position}
+              </div>
+              {!clubFailed && card.clubLogo && (
+                <img
+                  src={card.clubLogo}
+                  alt={card.clubNameZh}
+                  onError={() => setClubFailed(true)}
+                  className="w-4 h-4 object-contain mt-1 drop-shadow"
+                />
+              )}
+            </div>
+
+            <div className="w-14 h-14 flex items-end justify-center overflow-hidden -mr-1 mt-0.5">
+              {!imgFailed && card.avatarUrl ? (
+                <img
+                  src={card.avatarUrl}
+                  alt={card.name}
+                  onError={() => setImgFailed(true)}
+                  className="w-14 h-14 object-cover object-top drop-shadow-[0_4px_6px_rgba(0,0,0,0.45)]"
+                />
+              ) : (
+                <div
+                  className="w-11 h-11 rounded-full flex items-center justify-center font-fut text-sm font-bold shadow-inner border border-white/25"
+                  style={{ backgroundColor: card.clubColor || '#1e293b', color: '#fff' }}
+                >
+                  {initials || 'FC'}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {card.ovrDelta !== 0 && (
+            <span
+              className={`absolute top-1.5 right-1.5 z-20 px-1 py-0.2 rounded text-[9px] font-bold leading-tight ${
+                card.ovrDelta > 0
+                  ? 'bg-emerald-500 text-slate-950'
+                  : 'bg-rose-500 text-white'
+              }`}
+            >
+              {card.ovrDelta > 0 ? `+${card.ovrDelta}` : card.ovrDelta}
+            </span>
+          )}
+
+          <div className={`relative z-10 text-center pb-2 ${theme.textPrimary}`}>
+            <div
+              className={`border-t ${theme.dividerColor} pt-0.5 font-fut-cond text-[11px] font-bold uppercase truncate px-0.5`}
+            >
+              {card.nameZh || card.shortName}
+            </div>
+            <div className="flex justify-center gap-1.5 text-[9px] font-fut-cond font-semibold opacity-90 leading-none mt-0.5">
+              <span>{attrLabels[0].code[0]}{card.attributes.s1}</span>
+              <span>{attrLabels[1].code[0]}{card.attributes.s2}</span>
+              <span>{attrLabels[3].code[0]}{card.attributes.s4}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const isLg = size === 'lg';
+  const dimClass = isLg ? 'w-[296px] h-[438px]' : 'w-[214px] h-[318px]';
+
+  return (
+    <div
+      className={`group relative ${dimClass} select-none ${
+        onClick ? 'cursor-pointer' : ''
+      } transition-all duration-250 hover:-translate-y-1.5`}
+      onClick={() => onClick?.(card)}
+    >
+      {/* Compare Quick Action Button (outside export ref so exported PNG stays clean) */}
+      {onCompareToggle && (
+        <button
+          type="button"
+          onClick={(e) => onCompareToggle(card, e)}
+          title={isCompared ? '移出PK对比' : '加入PK对比'}
+          className={`absolute -top-2 -right-2 z-30 px-2 py-0.5 rounded-full text-[10px] font-bold border shadow-md transition-all ${
+            isCompared
+              ? 'bg-amber-400 text-slate-950 border-amber-200 scale-100'
+              : 'bg-slate-900/90 text-slate-200 border-slate-700 opacity-0 group-hover:opacity-100 hover:border-amber-400 hover:text-amber-300'
+          }`}
+        >
+          {isCompared ? 'PK中 ✓' : '+ PK'}
+        </button>
+      )}
+
+      {/* Monthly Delta Floating Pill */}
+      {card.ovrDelta !== 0 && (
+        <div
+          className={`absolute -top-2 left-3 z-30 flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-extrabold shadow-md border ${
+            card.ovrDelta > 0
+              ? 'bg-emerald-500 text-slate-950 border-emerald-300'
+              : 'bg-rose-600 text-white border-rose-400'
+          }`}
+        >
+          {card.ovrDelta > 0 ? (
+            <TrendingUp className="w-3 h-3" />
+          ) : (
+            <TrendingDown className="w-3 h-3" />
+          )}
+          <span>{card.ovrDelta > 0 ? `+${card.ovrDelta}` : card.ovrDelta}</span>
+        </div>
+      )}
+
+      {/* Exportable Card Body */}
+      <div
+        ref={cardRef}
+        className={`relative w-full h-full fut-shield-clip ${theme.bgClass} ${theme.glowClass} ${
+          selected ? 'ring-2 ring-amber-400' : ''
+        } flex flex-col justify-between overflow-hidden ${
+          isLg ? 'px-5 pt-6 pb-8' : 'px-3.5 pt-4 pb-6'
+        }`}
+      >
+        {/* Holographic Foil Sheen */}
+        <div className="fut-holo-sheen pointer-events-none absolute inset-0 opacity-75" />
+
+        {/* Decorative Top Month / Rarity Tag */}
+        <div className="pointer-events-none absolute top-1.5 left-1/2 -translate-x-1/2 z-20">
+          <span
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-fut-cond font-bold tracking-widest uppercase shadow-sm ${
+              isLg ? 'text-[10px]' : 'text-[8.5px]'
+            } ${theme.badgeBg}`}
+          >
+            {(card.rarity === 'potm' || card.rarity === 'totw') && (
+              <Sparkles className="w-2.5 h-2.5" />
+            )}
+            {theme.shortTag} · {card.month.slice(2)}
+          </span>
+        </div>
+
+        {/* SVG Metallic Shield Frame */}
+        <svg
+          viewBox="0 0 200 296"
+          className="pointer-events-none absolute inset-0 w-full h-full z-20"
+          preserveAspectRatio="none"
+        >
+          <polygon
+            points="20,8.8 56,8.8 72,0 128,0 144,8.8 180,8.8 200,32.5 200,233.8 186,260.5 100,296 14,260.5 0,233.8 0,32.5"
+            fill="none"
+            stroke={theme.borderStroke}
+            strokeOpacity="0.72"
+            strokeWidth="3.2"
+          />
+          <polygon
+            points="23,13 57,13 73,5 127,5 143,13 177,13 195,35 195,231 182,256 100,289 18,256 5,231 5,35"
+            fill="none"
+            stroke={theme.borderStroke}
+            strokeOpacity="0.24"
+            strokeWidth="1"
+          />
+        </svg>
+
+        {/* Upper Section: OVR/Pos/Flag/Club + Portrait */}
+        <div className="relative z-10 flex items-stretch justify-between mt-2">
+          {/* Left Meta Rail */}
+          <div
+            className={`flex flex-col items-center ${theme.textPrimary} ${
+              isLg ? 'w-14' : 'w-11'
+            }`}
+          >
+            <div
+              className={`font-fut font-bold leading-none tracking-tight ${
+                isLg ? 'text-[48px]' : 'text-[34px]'
+              }`}
+            >
+              {card.ovr}
+            </div>
+            <div
+              className={`font-fut-cond font-extrabold uppercase tracking-wider ${
+                isLg ? 'text-base mt-0.5' : 'text-xs'
+              }`}
+            >
+              {card.role === 'coach' ? 'MGR' : card.position}
+            </div>
+
+            <div className={`w-7 border-t ${theme.dividerColor} my-1`} />
+
+            {/* Flag */}
+            <div className={isLg ? 'w-8 h-5' : 'w-6 h-4'}>
+              {!flagFailed && card.flagUrl ? (
+                <img
+                  src={card.flagUrl}
+                  alt={card.nationality}
+                  onError={() => setFlagFailed(true)}
+                  className="w-full h-full object-cover rounded-[2px] shadow-sm"
+                />
+              ) : (
+                <div className="w-full h-full rounded-[2px] bg-black/25 flex items-center justify-center text-[8px] font-bold">
+                  {card.nationalityCode || 'EU'}
+                </div>
+              )}
+            </div>
+
+            <div className={`w-7 border-t ${theme.dividerColor} my-1`} />
+
+            {/* Club Crest */}
+            <div className={isLg ? 'w-9 h-9' : 'w-7 h-7'}>
+              {!clubFailed && card.clubLogo ? (
+                <img
+                  src={card.clubLogo}
+                  alt={card.clubNameZh}
+                  onError={() => setClubFailed(true)}
+                  className="w-full h-full object-contain drop-shadow"
+                />
+              ) : (
+                <Shield className="w-full h-full opacity-75" />
+              )}
+            </div>
+          </div>
+
+          {/* Right Portrait Area */}
+          <div
+            className={`relative flex-1 flex items-end justify-center overflow-hidden ${
+              isLg ? 'h-[172px] -mr-2' : 'h-[122px] -mr-1'
+            }`}
+          >
+            {!imgFailed && card.avatarUrl ? (
+              <img
+                src={card.avatarUrl}
+                alt={card.name}
+                crossOrigin="anonymous"
+                onError={() => setImgFailed(true)}
+                className={`${
+                  isLg ? 'w-[168px] h-[168px]' : 'w-[120px] h-[120px]'
+                } object-contain object-bottom drop-shadow-[0_10px_12px_rgba(0,0,0,0.48)] transition-transform duration-300 group-hover:scale-105`}
+              />
+            ) : (
+              /* Stylized Kit / Tactical Suit Monogram Avatar when cutout unavailable */
+              <div className="relative flex flex-col items-center justify-end pb-1">
+                <div
+                  className={`${
+                    isLg ? 'w-28 h-28' : 'w-20 h-20'
+                  } rounded-full flex flex-col items-center justify-center border-2 border-white/30 shadow-xl relative overflow-hidden`}
+                  style={{
+                    background: `radial-gradient(circle at 30% 25%, rgba(255,255,255,0.28), transparent 60%), ${
+                      card.clubColor || '#1e293b'
+                    }`,
+                  }}
+                >
+                  <span
+                    className={`font-fut font-bold text-white drop-shadow ${
+                      isLg ? 'text-3xl' : 'text-xl'
+                    }`}
+                  >
+                    {card.role === 'coach' ? '战术' : card.jersey ? `#${card.jersey}` : initials}
+                  </span>
+                  <span className="text-[9px] font-fut-cond uppercase tracking-widest text-white/85">
+                    {card.role === 'coach' ? card.formation || 'COACH' : initials}
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Nameplate & 6-Stat Readout */}
+        <div className={`relative z-10 ${theme.textPrimary}`}>
+          {/* Name Banner */}
+          <div className={`border-y ${theme.dividerColor} py-1 text-center`}>
+            <div
+              className={`font-fut-cond font-extrabold uppercase tracking-wide truncate leading-tight ${
+                isLg ? 'text-[21px]' : 'text-[15px]'
+              }`}
+            >
+              {card.nameZh || card.shortName}
+            </div>
+            {card.nameZh && (
+              <div
+                className={`font-fut-cond uppercase tracking-wider truncate opacity-75 leading-none ${
+                  isLg ? 'text-[11px]' : 'text-[9px]'
+                }`}
+              >
+                {card.shortName}
+              </div>
+            )}
+          </div>
+
+          {/* 2-Column x 3-Row FIFA Six-Attribute Grid */}
+          <div
+            className={`grid grid-cols-2 gap-x-2.5 ${
+              isLg ? 'gap-y-1 py-2 px-2 text-[15px]' : 'gap-y-0.5 py-1.5 px-1 text-[12px]'
+            } font-fut-cond`}
+          >
+            {[0, 3, 1, 4, 2, 5].map((idx) => {
+              const meta = attrLabels[idx];
+              const val = card.attributes[meta.key];
+              const delta = card.attributeDeltas[meta.key];
+              return (
+                <div
+                  key={meta.key}
+                  className="flex items-center justify-between leading-tight"
+                >
+                  <span className="flex items-center gap-1">
+                    <span className="font-fut font-bold">{val}</span>
+                    <span className={`font-bold tracking-wider ${theme.textSecondary}`}>
+                      {meta.code}
+                    </span>
+                    {isLg && (
+                      <span className="text-[10px] opacity-75 font-sans">{meta.zh}</span>
+                    )}
+                  </span>
+                  {delta !== 0 && (
+                    <span
+                      className={`text-[9px] font-extrabold ${
+                        delta > 0
+                          ? card.rarity === 'gold_rare' ||
+                            card.rarity === 'gold_common' ||
+                            card.rarity === 'silver_rare'
+                            ? 'text-emerald-900'
+                            : 'text-emerald-400'
+                          : 'text-rose-500'
+                      }`}
+                    >
+                      {delta > 0 ? `+${delta}` : delta}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Bottom Trait / Coach Tactical Strip */}
+          <div
+            className={`border-t ${theme.dividerColor} pt-1 flex items-center justify-center gap-2 ${
+              isLg ? 'text-[11px]' : 'text-[9.5px]'
+            } font-fut-cond font-bold opacity-90 truncate`}
+          >
+            {card.role === 'coach' ? (
+              <>
+                <span>阵型 {card.formation || '4-3-3'}</span>
+                <span>·</span>
+                <span className="truncate">{card.tacticalStyle || '均衡体系'}</span>
+              </>
+            ) : (
+              <>
+                {card.playStyles?.[0] ? (
+                  <span className="truncate">◆ {card.playStyles[0]}</span>
+                ) : (
+                  <span>基础 {card.baseOvr}</span>
+                )}
+                {card.skillMoves && card.weakFoot ? (
+                  <>
+                    <span>·</span>
+                    <span>
+                      {card.skillMoves}★花式 {card.weakFoot}★逆足
+                    </span>
+                  </>
+                ) : null}
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

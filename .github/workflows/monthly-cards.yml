@@ -1,0 +1,88 @@
+name: Monthly European Football FIFA Cards & Pages Deploy
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # 01:00 UTC = 09:00 Asia/Shanghai (Beijing Time) on the 1st and 15th of every month
+    - cron: '0 1 1,15 * *'
+  workflow_dispatch:
+    inputs:
+      month:
+        description: 'Target month in YYYY-MM (leave empty for --auto-sync)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: 'pages-and-monthly-data'
+  cancel-in-progress: false
+
+jobs:
+  update-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        if: github.event_name != 'push'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Sync latest European Top-5 Leagues FIFA cards
+        if: github.event_name != 'push'
+        env:
+          INPUT_MONTH: ${{ github.event.inputs.month }}
+        run: |
+          if [ -n "$INPUT_MONTH" ]; then
+            python pipeline/generate_monthly_cards.py --month "$INPUT_MONTH" --refresh
+          else
+            python pipeline/generate_monthly_cards.py --auto-sync
+          fi
+
+      - name: Commit updated monthly card JSON snapshots
+        if: github.event_name != 'push'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/data/
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(data): auto-sync European football FIFA cards ($(date -u +%Y-%m-%d))"
+            git push
+          fi
+
+      - name: Set up pnpm & Node.js
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - name: Install dependencies & build static site
+        run: |
+          pnpm install --frozen-lockfile || pnpm install
+          pnpm run build
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./dist
+
+  deploy-pages:
+    needs: update-and-build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

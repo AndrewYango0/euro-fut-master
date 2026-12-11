@@ -1,0 +1,37 @@
+{
+  "latestMonth": "2026-12",
+  "availableMonths": [
+    {
+      "month": "2026-12",
+      "label": "2026年12月刊",
+      "totalCards": 3101,
+      "potmCount": 10,
+      "totwCount": 99,
+      "generatedAt": "2026-12-11T02:23:33.861924+00:00"
+    },
+    {
+      "month": "2026-11",
+      "label": "2026年11月刊",
+      "totalCards": 3101,
+      "potmCount": 10,
+      "totwCount": 100,
+      "generatedAt": "2026-12-11T01:39:40.194010+00:00"
+    },
+    {
+      "month": "2026-10",
+      "label": "2026年10月刊",
+      "totalCards": 3101,
+      "potmCount": 10,
+      "totwCount": 100,
+      "generatedAt": "2026-12-11T01:39:33.644708+00:00"
+    },
+    {
+      "month": "2026-09",
+      "label": "2026年9月刊",
+      "totalCards": 3101,
+      "potmCount": 10,
+      "totwCount": 100,
+      "generatedAt": "2026-12-11T01:39:26.092391+00:00"
+    }
+  ]
+}
