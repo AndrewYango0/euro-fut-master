@@ -8,6 +8,7 @@ import {
   Trophy,
 } from 'lucide-react';
 import { FutCard, LeagueId, LeagueSummary } from '../types/football';
+import { formatShortBilingualName } from '../utils/nameFormat';
 import { FutCardView } from './FutCardView';
 
 interface TrendsLeaderboardViewProps {
@@ -217,7 +218,7 @@ export const TrendsLeaderboardView: React.FC<TrendsLeaderboardViewProps> = ({
                   )}
                   <div className="min-w-0">
                     <div className="text-sm font-bold text-white truncate">
-                      {c.nameZh || c.name}{' '}
+                      {formatShortBilingualName(c)}{' '}
                       <span className="text-xs font-normal text-slate-400">· {c.position}</span>
                     </div>
                     <div className="text-[11px] text-slate-400 truncate">
@@ -277,7 +278,7 @@ export const TrendsLeaderboardView: React.FC<TrendsLeaderboardViewProps> = ({
                   )}
                   <div className="min-w-0">
                     <div className="text-sm font-bold text-white truncate">
-                      {c.nameZh || c.name}{' '}
+                      {formatShortBilingualName(c)}{' '}
                       <span className="text-xs font-normal text-slate-400">· {c.position}</span>
                     </div>
                     <div className="text-[11px] text-slate-400 truncate">
@@ -322,7 +323,7 @@ export const TrendsLeaderboardView: React.FC<TrendsLeaderboardViewProps> = ({
                   )}
                   <div className="min-w-0">
                     <div className="text-sm font-bold text-white truncate">
-                      {c.nameZh || c.name}{' '}
+                      {formatShortBilingualName(c)}{' '}
                       <span className="text-xs font-normal text-sky-300">· {c.formation}</span>
                     </div>
                     <div className="text-[11px] text-slate-400 truncate">
@@ -381,7 +382,7 @@ export const TrendsLeaderboardView: React.FC<TrendsLeaderboardViewProps> = ({
                     )}
                     <div className="min-w-0">
                       <div className="text-sm font-bold text-white truncate">
-                        {c.nameZh || c.name}{' '}
+                        {formatShortBilingualName(c)}{' '}
                         <span className="text-xs font-normal text-slate-400">
                           · {c.role === 'coach' ? '主教练' : c.position}
                         </span>

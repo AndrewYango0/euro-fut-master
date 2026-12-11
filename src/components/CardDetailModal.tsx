@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { FutCard, MatchItem } from '../types/football';
 import { getAttributeLabels, RARITY_THEMES } from '../utils/cardTheme';
+import { formatFullBilingualName } from '../utils/nameFormat';
 import { FutCardView } from './FutCardView';
 import { RadarChart } from './RadarChart';
 
@@ -113,7 +114,7 @@ export const CardDetailModal: React.FC<CardDetailModalProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-lg font-bold text-white">
-                  {card.nameZh ? `${card.nameZh} (${card.name})` : card.name}
+                  {formatFullBilingualName(card)}
                 </h2>
                 <span className={`theme-preserve-dark px-2 py-0.5 rounded-full text-xs font-bold ${theme.badgeBg}`}>
                   {theme.label}

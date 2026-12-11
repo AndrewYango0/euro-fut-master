@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Shield, Sparkles, TrendingDown, TrendingUp } from 'lucide-react';
 import { FutCard } from '../types/football';
 import { getAttributeLabels, RARITY_THEMES } from '../utils/cardTheme';
+import { getCardNameParts } from '../utils/nameFormat';
 
 interface FutCardViewProps {
   card: FutCard;
@@ -187,11 +188,24 @@ export const FutCardView: React.FC<FutCardViewProps> = ({
           ) : null}
 
           <div className={`relative z-10 text-center pb-2 ${theme.textPrimary}`}>
-            <div
-              className={`border-t ${theme.dividerColor} pt-0.5 font-fut-cond text-[11px] font-bold uppercase truncate px-0.5`}
-            >
-              {card.nameZh || card.shortName}
-            </div>
+            {(() => {
+              const smParts = getCardNameParts(card, true);
+              return (
+                <div
+                  className={`border-t ${theme.dividerColor} pt-0.5 flex items-baseline justify-center gap-1 px-0.5 leading-tight`}
+                  title={smParts.zh ? `${card.name} (${smParts.zh})` : card.name}
+                >
+                  <span className="font-fut-cond text-[10px] font-extrabold uppercase truncate min-w-0">
+                    {smParts.en}
+                  </span>
+                  {smParts.zh && (
+                    <span className="font-sans text-[9.5px] font-extrabold shrink-0">
+                      {smParts.zh}
+                    </span>
+                  )}
+                </div>
+              );
+            })()}
             <div className="flex justify-center gap-1.5 text-[9px] font-fut-cond font-semibold opacity-90 leading-none mt-0.5">
               <span>{attrLabels[0].code[0]}{card.attributes.s1}</span>
               <span>{attrLabels[1].code[0]}{card.attributes.s2}</span>
@@ -438,25 +452,52 @@ export const FutCardView: React.FC<FutCardViewProps> = ({
 
         {/* Nameplate & 6-Stat Readout */}
         <div className={`relative z-10 ${theme.textPrimary}`}>
-          {/* Name Banner */}
-          <div className={`border-y ${theme.dividerColor} py-1 text-center`}>
-            <div
-              className={`font-fut-cond font-extrabold uppercase tracking-wide truncate leading-tight ${
-                isLg ? 'text-[21px]' : 'text-[15px]'
-              }`}
-            >
-              {card.nameZh || card.shortName}
-            </div>
-            {card.nameZh && (
+          {/* Name Banner: English Name followed by Chinese Name */}
+          {(() => {
+            const parts = getCardNameParts(card, false);
+            const isCompactText = parts.weightedLen > 17.5;
+            const isUltraCompact = parts.weightedLen > 21.5;
+            const enSize = isLg
+              ? isUltraCompact
+                ? 'text-[15px]'
+                : isCompactText
+                ? 'text-[17px]'
+                : 'text-[19.5px]'
+              : isUltraCompact
+              ? 'text-[11.5px]'
+              : isCompactText
+              ? 'text-[12.5px]'
+              : 'text-[14.5px]';
+            const zhSize = isLg
+              ? isUltraCompact
+                ? 'text-[13px]'
+                : isCompactText
+                ? 'text-[14.5px]'
+                : 'text-[16px]'
+              : isUltraCompact
+              ? 'text-[10.5px]'
+              : isCompactText
+              ? 'text-[11.5px]'
+              : 'text-[12.5px]';
+
+            return (
               <div
-                className={`font-fut-cond uppercase tracking-wider truncate opacity-75 leading-none ${
-                  isLg ? 'text-[11px]' : 'text-[9px]'
-                }`}
+                className={`border-y ${theme.dividerColor} py-1.5 px-1 flex items-baseline justify-center gap-1.5 leading-tight`}
+                title={parts.zh ? `${card.name} (${parts.zh})` : card.name}
               >
-                {card.shortName}
+                <span
+                  className={`font-fut-cond font-extrabold uppercase tracking-wide truncate min-w-0 ${enSize}`}
+                >
+                  {parts.en}
+                </span>
+                {parts.zh && (
+                  <span className={`font-sans font-extrabold shrink-0 opacity-95 ${zhSize}`}>
+                    {parts.zh}
+                  </span>
+                )}
               </div>
-            )}
-          </div>
+            );
+          })()}
 
           {/* 2-Column x 3-Row FIFA Six-Attribute Grid */}
           <div

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { GitCompare, Plus, Search, Sparkles, Trash2, X } from 'lucide-react';
 import { FutCard } from '../types/football';
 import { getAttributeLabels } from '../utils/cardTheme';
+import { formatFullBilingualName, formatShortBilingualName } from '../utils/nameFormat';
 import { FutCardView } from './FutCardView';
 import { RadarChart } from './RadarChart';
 
@@ -138,7 +139,7 @@ export const ComparePkView: React.FC<ComparePkViewProps> = ({
                       )}
                       <div>
                         <div className="text-xs font-bold text-white">
-                          {item.nameZh ? `${item.nameZh} (${item.name})` : item.name}
+                          {formatFullBilingualName(item)}
                         </div>
                         <div className="text-[11px] text-slate-400">
                           {item.leagueName} · {item.clubNameZh} · {item.position}
@@ -194,7 +195,7 @@ export const ComparePkView: React.FC<ComparePkViewProps> = ({
                     style={{ backgroundColor: SERIES_COLORS[idx] }}
                   />
                   <span className="text-xs font-bold text-white">
-                    {c.nameZh || c.shortName}
+                    {formatShortBilingualName(c)}
                   </span>
                   <button
                     type="button"
@@ -239,7 +240,7 @@ export const ComparePkView: React.FC<ComparePkViewProps> = ({
                 labels={attrLabels}
                 series={comparedCards.map((c, idx) => ({
                   id: c.id,
-                  label: c.nameZh || c.shortName,
+                  label: formatShortBilingualName(c),
                   color: SERIES_COLORS[idx],
                   attributes: c.attributes,
                 }))}
@@ -251,7 +252,7 @@ export const ComparePkView: React.FC<ComparePkViewProps> = ({
                       className="w-2.5 h-2.5 rounded-full"
                       style={{ backgroundColor: SERIES_COLORS[idx] }}
                     />
-                    <span className="text-slate-200">{c.nameZh || c.shortName}</span>
+                    <span className="text-slate-200">{formatShortBilingualName(c)}</span>
                     <span className="font-fut text-amber-300">({c.ovr})</span>
                   </div>
                 ))}

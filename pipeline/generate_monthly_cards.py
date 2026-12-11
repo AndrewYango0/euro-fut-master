@@ -39,12 +39,47 @@ PROJECT_ROOT = SCRIPT_DIR.parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from star_names_zh import STAR_NAMES_ZH  # noqa: E402
+from transliterate_zh import transliterate_football_name  # noqa: E402
 from weekly_intel import enrich_dataset_with_weekly_intel  # noqa: E402
 
 CACHE_DIR = SCRIPT_DIR / "cache"
 OUTPUT_DIR = PROJECT_ROOT / "public" / "data"
 MONTHS_DIR = OUTPUT_DIR / "months"
 COACHES_FILE = SCRIPT_DIR / "coaches_registry.json"
+
+
+def resolve_player_name_zh(full_name: str, short_name: str) -> str:
+    nk = norm_text(full_name)
+    sk = norm_text(short_name)
+    found = STAR_NAMES_ZH.get(nk) or STAR_NAMES_ZH.get(sk)
+    if found:
+        return found
+    return transliterate_football_name(full_name, short_name)
+
+
+def format_coach_short_name(coach_en: str) -> str:
+    special = {
+        "Nuno Espírito Santo": "Nuno",
+        "Filipe Luís": "Filipe Luís",
+        "Luis Enrique": "L. Enrique",
+        "Roberto De Zerbi": "De Zerbi",
+        "Daniele De Rossi": "De Rossi",
+        "Eusebio Di Francesco": "Di Francesco",
+        "Quique Sánchez Flores": "Q. Flores",
+        "José Alberto López": "J. Alberto",
+        "Luis García Plaza": "L. García",
+        "Luis Miguel Ramis": "L. Ramis",
+        "Beñat San José": "San José",
+        "Jens Berthel Askou": "J. Askou",
+    }
+    if coach_en in special:
+        return special[coach_en]
+    parts = [p for p in coach_en.strip().split() if p]
+    if len(parts) <= 1:
+        return coach_en
+    if len(parts) >= 3 and parts[-2].lower() in ("de", "di", "van", "von", "da", "le", "san"):
+        return f"{parts[-2]} {parts[-1]}"
+    return f"{parts[0][0]}. {parts[-1]}"
 
 LEAGUES = [
     {
@@ -963,7 +998,7 @@ def generate_months(
                         weak_foot = 3
                         pref_foot = "Left" if stable_int(full_name, 5) == 0 else "Right"
 
-                    name_zh = STAR_NAMES_ZH.get(norm_text(full_name)) or STAR_NAMES_ZH.get(norm_text(short_name))
+                    name_zh = resolve_player_name_zh(full_name, short_name)
                     raw_card_id = f"p_{lid}_{aid or norm_text(full_name).replace(' ', '_')}"
                     if raw_card_id in seen_league_card_ids:
                         continue
@@ -1010,7 +1045,10 @@ def generate_months(
                                 "cardId": ea_cid,
                                 "espnAthleteId": "",
                                 "fullName": ep["fullName"],
-                                "nameZh": STAR_NAMES_ZH.get(nk),
+                                "nameZh": resolve_player_name_zh(
+                                    ep["fullName"],
+                                    ep["commonName"] or ep["lastName"] or ep["fullName"],
+                                ),
                                 "shortName": ep["commonName"] or ep["lastName"] or ep["fullName"],
                                 "age": age,
                                 "jersey": "",
@@ -1265,7 +1303,7 @@ def generate_months(
                     "role": "coach",
                     "name": coach_en,
                     "nameZh": coach_zh,
-                    "shortName": coach_en.split(" ")[-1] if " " in coach_en else coach_en,
+                    "shortName": format_coach_short_name(coach_en),
                     "leagueId": lid,
                     "leagueName": lg["name"],
                     "clubId": cid,

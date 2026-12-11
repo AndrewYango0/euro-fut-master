@@ -17,6 +17,7 @@ import {
   LeagueSummary,
   WeeklyIntelMeta,
 } from '../types/football';
+import { formatShortBilingualName } from '../utils/nameFormat';
 import { FutCardView } from './FutCardView';
 
 interface WeeklyIntelViewProps {
@@ -354,7 +355,7 @@ export const WeeklyIntelView: React.FC<WeeklyIntelViewProps> = ({
                                 onClick={() => coachCard && onSelectCard(coachCard)}
                                 className="text-sky-300 hover:underline font-bold cursor-pointer"
                               >
-                                {cl.coachName}
+                                {coachCard ? formatShortBilingualName(coachCard) : cl.coachName}
                                 {coachCard ? ` (OVR ${coachCard.ovr} · 管理 ${coachCard.attributes.s4})` : ''}
                               </button>
                               {' · '}伤缺 {cwi?.injuredCount || 0}人 / 禁赛 {cwi?.suspendedCount || 0}人
@@ -501,7 +502,7 @@ export const WeeklyIntelView: React.FC<WeeklyIntelViewProps> = ({
                     )}
                     <div className="min-w-0">
                       <div className="text-xs font-bold text-white truncate">
-                        {p.nameZh || p.shortName}{' '}
+                        {formatShortBilingualName(p)}{' '}
                         <span className="text-slate-400 font-normal">· {p.position}</span>
                       </div>
                       <div className="text-[11px] text-slate-400 truncate">

@@ -284,3 +284,16 @@ STAR_NAMES_ZH: dict[str, str] = {
     "junia ito": "伊东纯也",
     "junya ito": "伊东纯也",
 }
+
+import json as _json
+from pathlib import Path as _Path
+
+_EXTRA_ZH_PATH = _Path(__file__).resolve().parent / "player_names_zh.json"
+if _EXTRA_ZH_PATH.exists():
+    try:
+        for _k, _v in _json.loads(_EXTRA_ZH_PATH.read_text(encoding="utf-8")).items():
+            if _v and _k not in STAR_NAMES_ZH:
+                STAR_NAMES_ZH[_k] = _v
+    except Exception:
+        pass
+

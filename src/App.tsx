@@ -30,6 +30,7 @@ import { PredictionSimulatorView } from './components/PredictionSimulatorView';
 import { TacticalBoardView } from './components/TacticalBoardView';
 import { TrendsLeaderboardView } from './components/TrendsLeaderboardView';
 import { WeeklyIntelView } from './components/WeeklyIntelView';
+import { formatShortBilingualName } from './utils/nameFormat';
 import {
   DatasetIndex,
   FutCard,
@@ -737,7 +738,7 @@ export const App: React.FC = () => {
                 key={c.id}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 text-xs font-bold text-white border border-slate-700"
               >
-                {c.nameZh || c.shortName}
+                {formatShortBilingualName(c)}
                 <strong className="text-amber-300 font-fut">{c.ovr}</strong>
                 <button
                   type="button"
