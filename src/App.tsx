@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   Calculator,
@@ -71,8 +71,10 @@ export const App: React.FC = () => {
     loading: false,
     lastFetchedAt: null,
     online: null,
-    autoRefresh: false,
+    autoRefresh: true,
   });
+  const lastLiveFetchTsRef = useRef<number>(0);
+  const initialCalibratedRef = useRef<boolean>(false);
 
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -199,13 +201,20 @@ export const App: React.FC = () => {
     return nowBj;
   }, []);
 
-  // Live ESPN refresh handler
+  const inProgressCount = useMemo(
+    () => mergedMatches.filter((m) => m.status === 'in').length,
+    [mergedMatches]
+  );
+
+  // Live ESPN refresh handler (covers UTC date + Beijing today & tomorrow so late-night European games never slip)
   const handleRefreshLiveScores = useCallback(async () => {
     if (!matchHub) return;
+    lastLiveFetchTsRef.current = Date.now();
     setLiveStatus((prev) => ({ ...prev, loading: true }));
+    const todayUtc = new Date().toISOString().slice(0, 10);
     const tomorrowBj = new Date(Date.now() + 32 * 3600000).toISOString().slice(0, 10);
     const res = await fetchLiveEspnUpdatesForDates(
-      [referenceDateBj, tomorrowBj],
+      [todayUtc, referenceDateBj, tomorrowBj],
       mergedMatches
     );
     if (res.updatedMatches.size > 0) {
@@ -227,13 +236,34 @@ export const App: React.FC = () => {
     }));
   }, [matchHub, referenceDateBj, mergedMatches]);
 
-  // Optional 60s auto-refresh timer
+  // 1. Silent initial calibration once match_hub.json finishes loading
   useEffect(() => {
-    if (!liveStatus.autoRefresh) return;
+    if (!matchHub || initialCalibratedRef.current) return;
+    initialCalibratedRef.current = true;
     handleRefreshLiveScores();
-    const timer = window.setInterval(handleRefreshLiveScores, 60000);
-    return () => window.clearInterval(timer);
-  }, [liveStatus.autoRefresh, handleRefreshLiveScores]);
+  }, [matchHub, handleRefreshLiveScores]);
+
+  // 2. Smart Adaptive Polling: 45s when any match is live ('in'), 15m standby + visibility wakeup otherwise
+  useEffect(() => {
+    if (!liveStatus.autoRefresh || !matchHub) return;
+    const intervalMs = inProgressCount > 0 ? 45_000 : 15 * 60_000;
+    const timer = window.setInterval(handleRefreshLiveScores, intervalMs);
+
+    const onVisibilityChange = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        Date.now() - lastLiveFetchTsRef.current >= 5 * 60_000
+      ) {
+        handleRefreshLiveScores();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [liveStatus.autoRefresh, matchHub, inProgressCount, handleRefreshLiveScores]);
 
   const activeMatch = useMemo(
     () =>
@@ -558,7 +588,7 @@ export const App: React.FC = () => {
                 favoriteClubIds={favoriteClubIdSet}
                 simSelections={simSelections}
                 scoreChangedIds={scoreChangedIds}
-                liveStatus={liveStatus}
+                liveStatus={{ ...liveStatus, inProgressCount }}
                 onRefreshLive={handleRefreshLiveScores}
                 onToggleAutoRefresh={() =>
                   setLiveStatus((prev) => ({ ...prev, autoRefresh: !prev.autoRefresh }))

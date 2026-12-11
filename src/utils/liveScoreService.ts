@@ -31,7 +31,7 @@ export async function fetchLiveEspnUpdatesForDates(
         .map((d) => d.replace(/-/g, ''))
         .filter((d) => /^\d{8}$/.test(d))
     )
-  ).slice(0, 2);
+  ).slice(0, 3);
 
   const existingById = new Map(existingMatches.map((m) => [m.id, m]));
   const updatedMatches = new Map<string, Partial<MatchItem>>();

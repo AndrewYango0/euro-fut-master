@@ -800,18 +800,42 @@ def build_scout_report_coach(
     return f"本月率领{club_zh}交出 {w}胜{d}平{l}负（进{gf}球失{ga}球）答卷，{formation} 体系运转平稳。"
 
 
+def is_transfer_window_roster_stale() -> bool:
+    """During Summer (Aug 1 - Sep 5) and Winter (Jan 1 - Feb 5) windows, refresh rosters every 3 days."""
+    now = datetime.now()
+    in_summer = (now.month == 8) or (now.month == 9 and now.day <= 5)
+    in_winter = (now.month == 1) or (now.month == 2 and now.day <= 5)
+    if not (in_summer or in_winter):
+        return False
+    roster_dir = CACHE_DIR / "espn" / "rosters"
+    sample = next(roster_dir.glob("*.json"), None) if roster_dir.exists() else None
+    if not sample:
+        return True
+    return (time.time() - sample.stat().st_mtime) > (3 * 86400)
+
+
+def is_ea_baseline_stale(max_age_days: int = 90) -> bool:
+    """Quarterly TTL (90 days) for the 16,000+ EA Sports FC baseline ratings database."""
+    compact = CACHE_DIR / "ea_fc_men_compact.json"
+    if not compact.exists():
+        return True
+    return (time.time() - compact.stat().st_mtime) > (max_age_days * 86400)
+
+
 def generate_months(
     months: list[str],
     refresh: bool = False,
     weekly_sync: bool = False,
+    refresh_ea: bool = False,
 ) -> None:
     coaches_reg: dict[str, Any] = json.loads(COACHES_FILE.read_text(encoding="utf-8"))
-    ea_db = load_ea_fc_index(refresh=False)
+    ea_db = load_ea_fc_index(refresh=refresh_ea or is_ea_baseline_stale(90))
     matcher = PlayerMatcher(ea_db["players"])
+    transfer_roster_refresh = is_transfer_window_roster_stale()
     league_clubs, rosters_by_club = fetch_league_clubs_and_rosters(
         coaches_reg,
-        refresh=refresh,
-        refresh_standings_only=weekly_sync,
+        refresh=refresh or transfer_roster_refresh,
+        refresh_standings_only=weekly_sync and not (refresh or transfer_roster_refresh),
     )
 
     # Track cumulative dynamic OVR & attribute offsets across sequential months
@@ -1558,6 +1582,7 @@ def main() -> None:
         help="Weekly intelligence sync: refreshes current month match cards, live injuries, suspensions, and locker-room conflict news",
     )
     parser.add_argument("--refresh", action="store_true", help="Force re-fetch live rosters and current month matches")
+    parser.add_argument("--refresh-ea", action="store_true", help="Force refresh quarterly EA Sports FC baseline database")
     parser.add_argument("--timeout", type=int, default=20, help="HTTP request timeout in seconds")
     parser.add_argument("--retries", type=int, default=4, help="HTTP retry count")
     args = parser.parse_args()
@@ -1587,7 +1612,12 @@ def main() -> None:
     else:
         target_months = [datetime.now().strftime("%Y-%m")]
 
-    generate_months(target_months, refresh=args.refresh, weekly_sync=args.weekly_sync)
+    generate_months(
+        target_months,
+        refresh=args.refresh,
+        weekly_sync=args.weekly_sync,
+        refresh_ea=args.refresh_ea,
+    )
 
 
 if __name__ == "__main__":

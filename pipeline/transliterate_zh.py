@@ -1,0 +1,510 @@
+"""
+Pure-Python Xinhua / Sports-Media Phonetic Name Transliterator Fallback.
+Ensures any newly signed or promoted academy player in future unattended monthly runs
+automatically receives a clean Chinese football name transliteration (never literal noun translation).
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+
+COMMON_TOKENS_ZH: dict[str, str] = {
+    # Common British / English surnames & names
+    "smith": "史密斯",
+    "jones": "琼斯",
+    "williams": "威廉姆斯",
+    "taylor": "泰勒",
+    "brown": "布朗",
+    "davies": "戴维斯",
+    "davis": "戴维斯",
+    "evans": "埃文斯",
+    "wilson": "威尔逊",
+    "thomas": "托马斯",
+    "johnson": "约翰逊",
+    "roberts": "罗伯茨",
+    "robinson": "罗宾逊",
+    "thompson": "汤普森",
+    "wright": "赖特",
+    "walker": "沃克",
+    "white": "怀特",
+    "edwards": "爱德华兹",
+    "hughes": "休斯",
+    "green": "格林",
+    "hall": "霍尔",
+    "lewis": "刘易斯",
+    "harris": "哈里斯",
+    "clarke": "克拉克",
+    "clark": "克拉克",
+    "jackson": "杰克逊",
+    "wood": "伍德",
+    "turner": "特纳",
+    "martin": "马丁",
+    "cooper": "库珀",
+    "hill": "希尔",
+    "ward": "沃德",
+    "morris": "莫里斯",
+    "moore": "摩尔",
+    "king": "金",
+    "watson": "沃森",
+    "baker": "贝克",
+    "harrison": "哈里森",
+    "morgan": "摩根",
+    "allen": "阿伦",
+    "james": "詹姆斯",
+    "scott": "斯科特",
+    "phillips": "菲利普斯",
+    "bennett": "贝内特",
+    "gray": "格雷",
+    "cook": "库克",
+    "pope": "波普",
+    "cash": "卡什",
+    "march": "马奇",
+    "dunk": "邓克",
+    "burn": "伯恩",
+    "burns": "伯恩斯",
+    "stones": "斯通斯",
+    "young": "扬",
+    "shaw": "肖",
+    "rice": "赖斯",
+    "mount": "芒特",
+    "palmer": "帕尔默",
+    "gordon": "戈登",
+    "barnes": "巴恩斯",
+    "kelly": "凯利",
+    "murphy": "墨菲",
+    "collins": "科林斯",
+    "bell": "贝尔",
+    "bailey": "贝利",
+    "richardson": "理查森",
+    "cox": "考克斯",
+    "howard": "霍华德",
+    "brooks": "布鲁克斯",
+    "reed": "里德",
+    "reid": "里德",
+    "foster": "福斯特",
+    "russell": "拉塞尔",
+    "griffiths": "格里菲斯",
+    "fox": "福克斯",
+    "wolf": "沃尔夫",
+    "longstaff": "朗斯塔夫",
+    "knight": "奈特",
+    "rose": "罗斯",
+    "stewart": "斯图尔特",
+    "campbell": "坎贝尔",
+    "anderson": "安德森",
+    "robertson": "罗伯逊",
+    "armstrong": "阿姆斯特朗",
+    "elliott": "埃利奥特",
+    "harvey": "哈维",
+    "adams": "亚当斯",
+    "mitchell": "米切尔",
+    "carter": "卡特",
+    "parker": "帕克",
+    "miller": "米勒",
+
+    # Spanish / Portuguese / Latin American
+    "garcia": "加西亚",
+    "fernandez": "费尔南德斯",
+    "gonzalez": "冈萨雷斯",
+    "rodriguez": "罗德里格斯",
+    "lopez": "洛佩斯",
+    "martinez": "马丁内斯",
+    "sanchez": "桑切斯",
+    "perez": "佩雷斯",
+    "gomez": "戈麦斯",
+    "jimenez": "希门尼斯",
+    "ruiz": "鲁伊斯",
+    "hernandez": "埃尔南德斯",
+    "diaz": "迪亚斯",
+    "moreno": "莫雷诺",
+    "alvarez": "阿尔瓦雷斯",
+    "munoz": "穆尼奥斯",
+    "romero": "罗梅罗",
+    "alonso": "阿隆索",
+    "gutierrez": "古铁雷斯",
+    "navarro": "纳瓦罗",
+    "torres": "托雷斯",
+    "dominguez": "多明格斯",
+    "vazquez": "巴斯克斯",
+    "ramos": "拉莫斯",
+    "gil": "希尔",
+    "ramirez": "拉米雷斯",
+    "serrano": "塞拉诺",
+    "blanco": "布兰科",
+    "molina": "莫利纳",
+    "morales": "莫拉莱斯",
+    "suarez": "苏亚雷斯",
+    "ortega": "奥尔特加",
+    "delgado": "德尔加多",
+    "castro": "卡斯特罗",
+    "ortiz": "奥尔蒂斯",
+    "rubio": "鲁比奥",
+    "marin": "马林",
+    "sanz": "桑斯",
+    "iglesias": "伊格莱西亚斯",
+    "medina": "梅迪纳",
+    "garrido": "加里多",
+    "cortes": "科尔特斯",
+    "castillo": "卡斯蒂略",
+    "santos": "桑托斯",
+    "lozano": "洛萨诺",
+    "guerrero": "格雷罗",
+    "cano": "卡诺",
+    "prieto": "普列托",
+    "mendez": "门德斯",
+    "cruz": "克鲁斯",
+    "calvo": "卡尔沃",
+    "gallego": "加列戈",
+    "vidal": "比达尔",
+    "leon": "莱昂",
+    "herrera": "埃雷拉",
+    "marquez": "马克斯",
+    "pena": "佩尼亚",
+    "flores": "弗洛雷斯",
+    "cabrera": "卡布雷拉",
+    "campos": "坎波斯",
+    "vega": "维加",
+    "fuentes": "富恩特斯",
+    "carrasco": "卡拉斯科",
+    "reyes": "雷耶斯",
+    "nunez": "努涅斯",
+    "aguilar": "阿吉拉尔",
+    "silva": "席尔瓦",
+    "souza": "苏亚",
+    "sousa": "索萨",
+    "costa": "科斯塔",
+    "oliveira": "奥利维拉",
+    "pereira": "佩雷拉",
+    "rodrigues": "罗德里格斯",
+    "almeida": "阿尔梅达",
+    "nascimento": "纳西门托",
+    "lima": "利马",
+    "araujo": "阿劳霍",
+    "fernandes": "费尔南德斯",
+    "carvalho": "卡瓦略",
+    "gomes": "戈麦斯",
+    "martins": "马丁斯",
+    "rocha": "罗查",
+    "ribeiro": "里贝罗",
+    "alves": "阿尔维斯",
+    "monteiro": "蒙泰罗",
+    "mendes": "门德斯",
+    "barros": "巴罗斯",
+    "freitas": "弗雷塔斯",
+    "barbosa": "巴博萨",
+    "pinto": "平托",
+    "moura": "莫拉",
+    "cavalcanti": "卡瓦尔坎蒂",
+    "dias": "迪亚斯",
+    "teixeira": "特谢拉",
+    "vieira": "维埃拉",
+    "fonseca": "丰塞卡",
+
+    # French
+    "bernard": "贝尔纳",
+    "dubois": "杜布瓦",
+    "robert": "罗贝尔",
+    "richard": "理查德",
+    "petit": "佩蒂特",
+    "durand": "杜兰德",
+    "leroy": "勒鲁瓦",
+    "moreau": "莫罗",
+    "simon": "西蒙",
+    "laurent": "洛朗",
+    "lefebvre": "勒费弗尔",
+    "michel": "米歇尔",
+    "david": "戴维",
+    "bertrand": "贝特朗",
+    "roux": "鲁",
+    "vincent": "文森特",
+    "fournier": "富尼耶",
+    "morel": "莫雷尔",
+    "girard": "吉拉德",
+    "andre": "安德烈",
+    "lefevre": "勒费弗尔",
+    "mercier": "梅西耶",
+    "dupont": "杜邦",
+    "lambert": "兰伯特",
+    "bonnet": "博内",
+    "francois": "弗朗索瓦",
+    "legrand": "勒格朗",
+    "garnier": "加尼耶",
+    "faure": "福尔",
+    "rousseau": "卢梭",
+    "blanc": "布兰科",
+    "guerin": "格林",
+    "muller": "穆勒",
+    "henry": "亨利",
+    "roussel": "鲁塞尔",
+    "nicolas": "尼古拉斯",
+    "perrin": "佩兰",
+    "morin": "莫兰",
+    "mathieu": "马蒂厄",
+    "clement": "克莱门特",
+    "gauthier": "戈蒂埃",
+    "dumont": "杜蒙",
+    "chevalier": "舍瓦利耶",
+    "traore": "特拉奥雷",
+    "diallo": "迪亚洛",
+    "dembele": "登贝莱",
+    "kone": "科内",
+    "camara": "卡马拉",
+    "fofana": "福法纳",
+    "cisse": "西塞",
+    "diop": "迪奥普",
+    "mendyl": "门迪",
+    "mendy": "门迪",
+    "sarr": "萨尔",
+    "gueye": "盖耶",
+    "ndiaye": "恩迪亚耶",
+    "coulibaly": "库利巴利",
+    "sangare": "桑加雷",
+    "toure": "图雷",
+    "keita": "凯塔",
+    "doucoure": "杜库雷",
+    "bamba": "班巴",
+    "diakhaby": "迪亚卡比",
+
+    # Italian
+    "rossi": "罗西",
+    "russo": "鲁索",
+    "ferrari": "费拉里",
+    "esposito": "埃斯波西托",
+    "bianchi": "比安奇",
+    "romano": "罗马诺",
+    "colombo": "科隆博",
+    "ricci": "里奇",
+    "marino": "马里诺",
+    "greco": "格雷科",
+    "bruno": "布鲁诺",
+    "gallo": "加洛",
+    "conti": "孔蒂",
+    "de luca": "德卢卡",
+    "mancini": "曼奇尼",
+    "costa": "科斯塔",
+    "giordano": "乔达诺",
+    "rizzo": "里佐",
+    "lombardi": "隆巴尔迪",
+    "moretti": "莫雷蒂",
+    "barbieri": "巴尔别里",
+    "fontana": "丰塔纳",
+    "santoro": "桑托罗",
+    "mariani": "马里亚尼",
+    "rinaldi": "里纳尔迪",
+    "caruso": "卡鲁索",
+    "ferrara": "费拉拉",
+    "galli": "加利",
+    "martini": "马蒂尼",
+    "leone": "莱奥内",
+    "longo": "隆戈",
+    "gentile": "詹蒂莱",
+    "martinelli": "马丁内利",
+    "vitale": "维塔莱",
+    "lombardo": "隆巴尔多",
+    "serra": "塞拉",
+    "coppola": "科波拉",
+    "de santis": "德桑蒂斯",
+    "d'amico": "达米科",
+    "pellegrini": "佩莱格里尼",
+    "palumbo": "帕伦博",
+
+    # German / Dutch / Nordic / Slavic
+    "schmidt": "施密特",
+    "schneider": "施耐德",
+    "fischer": "费舍尔",
+    "weber": "韦伯",
+    "meyer": "迈耶",
+    "meier": "迈尔",
+    "wagner": "瓦格纳",
+    "becker": "贝克尔",
+    "schulz": "舒尔茨",
+    "hoffmann": "霍夫曼",
+    "schafer": "舍费尔",
+    "koch": "科赫",
+    "bauer": "鲍尔",
+    "richter": "里希特",
+    "klein": "克莱因",
+    "wolf": "沃尔夫",
+    "schroder": "施罗德",
+    "neumann": "诺伊曼",
+    "schwarz": "施瓦茨",
+    "zimmermann": "齐默尔曼",
+    "braun": "布劳恩",
+    "kruger": "克鲁格",
+    "hofmann": "霍夫曼",
+    "hartmann": "哈特曼",
+    "lange": "兰格",
+    "schmitt": "施密特",
+    "werner": "维尔纳",
+    "schmitz": "施密茨",
+    "krause": "克劳泽",
+    "lehmann": "莱曼",
+    "huber": "胡贝尔",
+    "mayer": "迈尔",
+    "herrmann": "赫尔曼",
+    "konig": "科尼希",
+    "walter": "瓦尔特",
+    "fuchs": "福克斯",
+    "kaiser": "凯泽",
+    "lang": "朗",
+    "scholz": "肖尔茨",
+    "jensen": "延森",
+    "nielsen": "尼尔森",
+    "hansen": "汉森",
+    "pedersen": "佩德森",
+    "andersen": "安德森",
+    "christensen": "克里斯滕森",
+    "larsen": "拉尔森",
+    "sorensen": "索伦森",
+    "johansson": "约翰松",
+    "lindstrom": "林德斯特伦",
+    "svensson": "斯文松",
+    "de jong": "德容",
+    "jansen": "扬森",
+    "de vries": "德弗里斯",
+    "van den berg": "范登贝尔赫",
+    "van dijk": "范戴克",
+    "bakker": "巴克",
+    "visser": "菲泽",
+    "smit": "斯米特",
+    "meijer": "迈耶",
+    "de boer": "德波尔",
+    "kovacic": "科瓦契奇",
+    "jovic": "约维奇",
+    "petrovic": "佩特洛维奇",
+    "nikolic": "尼科利奇",
+    "markovic": "马尔科维奇",
+    "ivanovic": "伊万诺维奇",
+}
+
+# Ordered prefix-to-Chinese syllable table for unknown tokens
+SYLLABLES: list[tuple[str, str]] = [
+    ("sch", "施"),
+    ("tsch", "奇"),
+    ("ch", "奇"),
+    ("sh", "什"),
+    ("th", "斯"),
+    ("ph", "菲"),
+    ("qu", "奎"),
+    ("ck", "克"),
+    ("tz", "茨"),
+    ("cz", "奇"),
+    ("sz", "斯"),
+    ("mann", "曼"),
+    ("man", "曼"),
+    ("son", "森"),
+    ("sen", "森"),
+    ("berg", "贝格"),
+    ("burg", "堡"),
+    ("stein", "斯坦"),
+    ("inho", "尼奥"),
+    ("inha", "尼亚"),
+    ("ovic", "奥维奇"),
+    ("evic", "埃维奇"),
+    ("ski", "斯基"),
+    ("sky", "斯基"),
+    ("escu", "埃斯库"),
+    ("ez", "埃斯"),
+    ("az", "阿斯"),
+    ("iz", "伊斯"),
+    ("oz", "奥斯"),
+    ("ba", "巴"), ("be", "贝"), ("bi", "比"), ("bo", "博"), ("bu", "布"),
+    ("ca", "卡"), ("ce", "塞"), ("ci", "西"), ("co", "科"), ("cu", "库"),
+    ("da", "达"), ("de", "德"), ("di", "迪"), ("do", "多"), ("du", "杜"),
+    ("fa", "法"), ("fe", "费"), ("fi", "菲"), ("fo", "福"), ("fu", "富"),
+    ("ga", "加"), ("ge", "格"), ("gi", "吉"), ("go", "戈"), ("gu", "古"),
+    ("ha", "哈"), ("he", "赫"), ("hi", "希"), ("ho", "霍"), ("hu", "胡"),
+    ("ja", "亚"), ("je", "耶"), ("ji", "吉"), ("jo", "乔"), ("ju", "朱"),
+    ("ka", "卡"), ("ke", "克"), ("ki", "基"), ("ko", "科"), ("ku", "库"),
+    ("la", "拉"), ("le", "莱"), ("li", "利"), ("lo", "洛"), ("lu", "卢"),
+    ("ma", "马"), ("me", "梅"), ("mi", "米"), ("mo", "莫"), ("mu", "穆"),
+    ("na", "纳"), ("ne", "内"), ("ni", "尼"), ("no", "诺"), ("nu", "努"),
+    ("pa", "帕"), ("pe", "佩"), ("pi", "皮"), ("po", "波"), ("pu", "普"),
+    ("ra", "拉"), ("re", "雷"), ("ri", "里"), ("ro", "罗"), ("ru", "鲁"),
+    ("sa", "萨"), ("se", "塞"), ("si", "西"), ("so", "索"), ("su", "苏"),
+    ("ta", "塔"), ("te", "特"), ("ti", "蒂"), ("to", "托"), ("tu", "图"),
+    ("va", "瓦"), ("ve", "维"), ("vi", "维"), ("vo", "沃"), ("vu", "武"),
+    ("wa", "瓦"), ("we", "韦"), ("wi", "维"), ("wo", "沃"), ("wu", "伍"),
+    ("ya", "亚"), ("ye", "耶"), ("yi", "伊"), ("yo", "约"), ("yu", "尤"),
+    ("za", "扎"), ("ze", "泽"), ("zi", "齐"), ("zo", "佐"), ("zu", "祖"),
+    ("a", "阿"), ("e", "埃"), ("i", "伊"), ("o", "奥"), ("u", "乌"), ("y", "伊"),
+    ("b", "布"), ("c", "克"), ("d", "德"), ("f", "夫"), ("g", "格"), ("h", ""),
+    ("j", "杰"), ("k", "克"), ("l", "尔"), ("m", "姆"), ("n", "恩"), ("p", "普"),
+    ("r", "尔"), ("s", "斯"), ("t", "特"), ("v", "夫"), ("w", "夫"), ("x", "克斯"), ("z", "兹"),
+]
+
+
+def _clean_ascii(s: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", s)
+    stripped = "".join(c for c in decomposed if not unicodedata.combining(c))
+    stripped = stripped.replace("ø", "o").replace("Ø", "o").replace("ß", "ss").replace("ł", "l").replace("Ł", "l")
+    return stripped.lower()
+
+
+def _transliterate_token(tok: str) -> str:
+    t = re.sub(r"[^a-z]", "", _clean_ascii(tok))
+    if not t:
+        return ""
+    if t in COMMON_TOKENS_ZH:
+        return COMMON_TOKENS_ZH[t]
+    # Collapse doubled letters (except ll/ss handled naturally)
+    t = re.sub(r"([bcdfgkmnpqrtvz])\1", r"\1", t)
+    out: list[str] = []
+    i = 0
+    n = len(t)
+    while i < n:
+        matched = False
+        for pat, zh in SYLLABLES:
+            if t.startswith(pat, i):
+                # Avoid trailing silent 'e' after consonant in English/French style endings
+                if pat == "e" and i == n - 1 and i >= 2:
+                    i += 1
+                    matched = True
+                    break
+                if zh:
+                    out.append(zh)
+                i += len(pat)
+                matched = True
+                break
+        if not matched:
+            i += 1
+    res = "".join(out)
+    return res[:6] if len(res) > 6 else (res or "球员")
+
+
+def transliterate_football_name(full_name: str, short_name: str = "") -> str:
+    """
+    Produces a concise Chinese football surname/display name for any player not in the curated dictionaries.
+    """
+    raw = (full_name or short_name).strip()
+    if not raw:
+        return ""
+    norm = _clean_ascii(raw)
+    if norm in COMMON_TOKENS_ZH:
+        return COMMON_TOKENS_ZH[norm]
+
+    # Prefer surname (or compound surname e.g. Lewis-Potter, Van Dijk, De Bruyne)
+    parts = [p for p in re.split(r"\s+", raw) if p and not p.endswith(".")]
+    if not parts:
+        parts = [raw]
+
+    # Check 2-word surname particles (van, de, di, da, le, el, al, st)
+    if len(parts) >= 2 and _clean_ascii(parts[-2]) in ("van", "de", "di", "da", "del", "della", "le", "el", "al", "san", "st"):
+        compound = f"{_clean_ascii(parts[-2])} {_clean_ascii(parts[-1])}"
+        if compound in COMMON_TOKENS_ZH:
+            return COMMON_TOKENS_ZH[compound]
+        p1 = {"van": "范", "de": "德", "di": "迪", "da": "达", "del": "德尔", "le": "勒", "el": "埃尔", "al": "阿尔", "san": "圣", "st": "圣"}.get(
+            _clean_ascii(parts[-2]), _transliterate_token(parts[-2])
+        )
+        return f"{p1}{_transliterate_token(parts[-1])}"
+
+    surname = parts[-1]
+    if surname.lower() in ("jr", "jr.", "junior", "ii", "iii") and len(parts) >= 2:
+        surname = parts[-2]
+
+    if "-" in surname:
+        sub = [_transliterate_token(seg) for seg in surname.split("-") if seg]
+        return "-".join(s for s in sub if s)
+
+    return _transliterate_token(surname)

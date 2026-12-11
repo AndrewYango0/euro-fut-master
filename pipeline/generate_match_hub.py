@@ -479,24 +479,63 @@ def load_standings_zones() -> dict[str, dict[str, Any]]:
     return info
 
 
+def active_season_yyyymm_list(now_bj: datetime) -> tuple[list[str], set[str]]:
+    """Returns (all_season_yyyymm_including_next, live_refresh_yyyymm_set)."""
+    season_start_yr = now_bj.year if now_bj.month >= 8 else now_bj.year - 1
+    cur_ym = now_bj.strftime("%Y%m")
+    nxt_dt = now_bj.replace(day=28) + timedelta(days=10)
+    nxt_ym = nxt_dt.strftime("%Y%m")
+    prev_dt = now_bj.replace(day=1) - timedelta(days=1)
+    prev_ym = prev_dt.strftime("%Y%m")
+
+    candidates = [
+        f"{season_start_yr}09",
+        f"{season_start_yr}10",
+        f"{season_start_yr}11",
+        f"{season_start_yr}12",
+        f"{season_start_yr + 1}01",
+        f"{season_start_yr + 1}02",
+        f"{season_start_yr + 1}03",
+        f"{season_start_yr + 1}04",
+        f"{season_start_yr + 1}05",
+    ]
+    all_yms = [ym for ym in candidates if ym <= cur_ym]
+    if nxt_ym not in all_yms and nxt_ym <= f"{season_start_yr + 1}05":
+        all_yms.append(nxt_ym)
+
+    live_set = {cur_ym, nxt_ym}
+    if now_bj.day <= 3 and prev_ym in all_yms:
+        live_set.add(prev_ym)
+    return all_yms, live_set
+
+
 def build_match_hub(refresh: bool = False) -> None:
     latest_month, club_map, card_by_id, coach_by_club, card_by_league_name = load_latest_cards_context()
     coaches_reg: dict[str, Any] = json.loads(COACHES_FILE.read_text(encoding="utf-8"))
-    standings_info = load_standings_zones()
 
     if refresh:
         now_bj = datetime.now(BJ_TZ)
-        cur_ym = now_bj.strftime("%Y%m")
-        nxt_dt = (now_bj.replace(day=28) + timedelta(days=10))
-        nxt_ym = nxt_dt.strftime("%Y%m")
+        all_yms, live_yms = active_season_yyyymm_list(now_bj)
+        print(f"[MatchHub] Refreshing Top-5 League standings & active scoreboards ({sorted(live_yms)})...")
         for lg in LEAGUES:
             lid = lg["id"]
-            for ym in (cur_ym, nxt_ym):
+            # 1. Refresh official league standings & qualification zones
+            try:
+                st_url = f"https://site.api.espn.com/apis/v2/sports/soccer/{lid}/standings"
+                fetch_cached(st_url, f"espn/{lid}_standings.json", refresh=True)
+            except Exception as err:
+                print(f"  [WARN] Standings refresh warning for {lid}: {err}")
+
+            # 2. Refresh active window scoreboards; ensure earlier season months exist in cache
+            for ym in all_yms:
+                should_force = ym in live_yms
                 try:
                     url = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{lid}/scoreboard?dates={ym}"
-                    fetch_cached(url, f"espn/scoreboards/{lid}_{ym}.json", refresh=True)
+                    fetch_cached(url, f"espn/scoreboards/{lid}_{ym}.json", refresh=should_force)
                 except Exception as err:
-                    print(f"  [WARN] Optional refresh failed for {lid} {ym}: {err}")
+                    print(f"  [WARN] Scoreboard fetch warning for {lid} {ym}: {err}")
+
+    standings_info = load_standings_zones()
 
     sb_dir = CACHE_DIR / "espn" / "scoreboards"
     raw_events_by_id: dict[str, tuple[str, dict[str, Any]]] = {}

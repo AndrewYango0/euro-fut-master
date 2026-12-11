@@ -42,6 +42,7 @@ interface MatchCenterViewProps {
     lastFetchedAt: string | null;
     online: boolean | null;
     autoRefresh: boolean;
+    inProgressCount?: number;
   };
   onRefreshLive: () => void;
   onToggleAutoRefresh: () => void;
@@ -453,13 +454,18 @@ export const MatchCenterView: React.FC<MatchCenterViewProps> = ({
               <button
                 type="button"
                 onClick={onToggleAutoRefresh}
+                title="有进行中比赛自动45秒轮询，无进行中比赛自动15分钟省流待机并在切回页面时校准"
                 className={`px-2 py-1 rounded-lg text-[10px] font-bold border cursor-pointer transition-colors ${
                   liveStatus.autoRefresh
                     ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
                     : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
                 }`}
               >
-                {liveStatus.autoRefresh ? '60s自动刷新: 开' : '自动刷新: 关'}
+                {liveStatus.autoRefresh
+                  ? (liveStatus.inProgressCount || 0) > 0
+                    ? `滚球45s轮询 (${liveStatus.inProgressCount}场)`
+                    : '智能轮询: 待机15m'
+                  : '智能轮询: 关'}
               </button>
               <button
                 type="button"
