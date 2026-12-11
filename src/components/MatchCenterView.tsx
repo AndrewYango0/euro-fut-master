@@ -25,6 +25,7 @@ import {
   LeagueId,
   MatchHubDataset,
   MatchItem,
+  MatchLineupBadgeInfo,
   SimMatchSelection,
   SimOutcomeCode,
 } from '../types/football';
@@ -42,6 +43,7 @@ interface MatchCenterViewProps {
   favoriteClubIds: Set<string>;
   simSelections: Record<string, SimMatchSelection>;
   scoreChangedIds: Set<string>;
+  lineupBadges?: Map<string, MatchLineupBadgeInfo>;
   matchCenterPrefs: MatchCenterPrefs;
   onUpdatePrefs: (patch: Partial<MatchCenterPrefs>) => void;
   liveStatus: {
@@ -87,6 +89,7 @@ export const MatchCenterView: React.FC<MatchCenterViewProps> = ({
   favoriteClubIds,
   simSelections,
   scoreChangedIds,
+  lineupBadges,
   matchCenterPrefs,
   onUpdatePrefs,
   liveStatus,
@@ -829,6 +832,7 @@ export const MatchCenterView: React.FC<MatchCenterViewProps> = ({
                           const simSel = simSelections[m.id];
                           const selectedCodes = simSel?.outcomes || [];
                           const settledCode = m.settlement?.resultCode;
+                          const xiBadge = lineupBadges?.get(m.id);
 
                           return (
                             <tr
@@ -876,19 +880,50 @@ export const MatchCenterView: React.FC<MatchCenterViewProps> = ({
                                 {m.timeBj}
                               </td>
 
-                              {/* Status */}
+                              {/* Status & Official Starting XI Badge */}
                               <td className="py-2.5 px-2 text-center whitespace-nowrap">
-                                {m.status === 'in' ? (
-                                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-extrabold animate-pulse">
-                                    {m.statusLabel}
-                                  </span>
-                                ) : m.status === 'post' ? (
-                                  <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px] font-bold">
-                                    完
-                                  </span>
-                                ) : (
-                                  <span className="text-[11px] text-slate-500">未</span>
-                                )}
+                                <div className="flex flex-col items-center gap-0.5">
+                                  {m.status === 'in' ? (
+                                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-extrabold animate-pulse">
+                                      {m.statusLabel}
+                                    </span>
+                                  ) : m.status === 'post' ? (
+                                    <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px] font-bold">
+                                      完
+                                    </span>
+                                  ) : (
+                                    <span className="text-[11px] text-slate-500">未</span>
+                                  )}
+
+                                  {xiBadge && m.status !== 'post' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onSelectMatch(m)}
+                                      title={
+                                        xiBadge.finalLocked
+                                          ? `已完成开赛前15分钟最后一次真实首发拉取并锁定 (${xiBadge.fetchedAt})`
+                                          : `官方初版首发已出 (${xiBadge.fetchedAt})，将于开赛前15分钟执行最后一次拉取`
+                                      }
+                                      className={`px-1.5 py-0.2 rounded border text-[9px] font-extrabold cursor-pointer leading-tight ${
+                                        xiBadge.hasWarmupSwap
+                                          ? 'bg-rose-500/25 border-rose-400/50 text-rose-200 animate-pulse'
+                                          : xiBadge.heavyRotationSide
+                                          ? 'bg-amber-500/20 border-amber-400/45 text-amber-300'
+                                          : 'bg-emerald-500/20 border-emerald-400/45 text-emerald-300'
+                                      }`}
+                                    >
+                                      {xiBadge.hasWarmupSwap
+                                        ? '🚨热身换将'
+                                        : xiBadge.heavyRotationSide
+                                        ? '⚠️主力轮换'
+                                        : xiBadge.confirmed && xiBadge.finalLocked
+                                        ? '🔒终版首发'
+                                        : xiBadge.confirmed
+                                        ? '✓官方首发'
+                                        : '⚡单方首发'}
+                                    </button>
+                                  )}
+                                </div>
                               </td>
 
                               {/* Home Team */}

@@ -10,6 +10,9 @@ import {
   Compass,
   Flame,
   GitCompare,
+  Loader2,
+  Lock,
+  RefreshCw,
   Shield,
   Sparkles,
   Star,
@@ -25,10 +28,18 @@ import {
   LeagueHubData,
   MatchItem,
   MatchReviewRecord,
+  OfficialMatchLineupSnapshot,
+  OfficialPlayerMatchMeta,
   SimOutcomeCode,
   UserMatchReviewNote,
 } from '../types/football';
 import { buildBestLineupForClub } from '../utils/lineupBuilder';
+import {
+  FINAL_LINEUP_CUTOFF_MINUTES,
+  getNextPreKickoffScheduleDelayMs,
+  loadOfficialMatchLineupSnapshot,
+  PRE_KICKOFF_PROBE_MINUTES,
+} from '../utils/officialLineupService';
 
 interface MatchAnalysisModalProps {
   match: MatchItem | null;
@@ -105,6 +116,12 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
   const [lessonInput, setLessonInput] = useState<string>('');
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
+  // Official Matchday Starting XI state (probed ~85m pre-kickoff, live, and post-match)
+  const [officialSnapshot, setOfficialSnapshot] =
+    useState<OfficialMatchLineupSnapshot | null>(null);
+  const [lineupLoading, setLineupLoading] = useState<boolean>(false);
+  const [lineupViewMode, setLineupViewMode] = useState<'official' | 'projected'>('official');
+
   useEffect(() => {
     if (!match) return;
     if (activeTab === 'review' && match.status !== 'post') {
@@ -116,7 +133,77 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
     );
     setLessonInput(userReviewNote?.lessonForNextTime || reviewRecord?.extractedLesson || '');
     setSavedNotice(null);
+    setLineupViewMode('official');
   }, [match?.id]);
+
+  // Fetch official ESPN/Opta starting XI with exact T-15m final pre-kickoff pull & lock
+  useEffect(() => {
+    if (!match || cards.length === 0) {
+      setOfficialSnapshot(null);
+      return;
+    }
+    let cancelled = false;
+    let nextTimer: number | null = null;
+
+    const clearScheduled = () => {
+      if (nextTimer !== null) {
+        window.clearTimeout(nextTimer);
+        nextTimer = null;
+      }
+    };
+
+    const scheduleNextMilestone = (snap: OfficialMatchLineupSnapshot) => {
+      clearScheduled();
+      if (cancelled) return;
+      // Once T-15m final pull has locked a pre-kickoff match, stop all automatic pre-kickoff fetches!
+      if (match.status === 'pre' && snap.finalPreKickoffLocked) {
+        return;
+      }
+      if (match.status === 'pre') {
+        const delayMs = getNextPreKickoffScheduleDelayMs([match]);
+        if (delayMs !== null) {
+          nextTimer = window.setTimeout(() => {
+            void runFetch(false);
+          }, delayMs);
+        }
+      }
+    };
+
+    const runFetch = async (forceProbe = false) => {
+      if (!cancelled) setLineupLoading(true);
+      const snap = await loadOfficialMatchLineupSnapshot({
+        match,
+        clubs,
+        cards,
+        forceProbe,
+      });
+      if (!cancelled) {
+        setOfficialSnapshot(snap);
+        setLineupLoading(false);
+        scheduleNextMilestone(snap);
+      }
+    };
+
+    void runFetch(false);
+
+    return () => {
+      cancelled = true;
+      clearScheduled();
+    };
+  }, [match?.id, match?.status, clubs, cards]);
+
+  const handleManualProbeLineup = async () => {
+    if (!match || lineupLoading) return;
+    setLineupLoading(true);
+    const snap = await loadOfficialMatchLineupSnapshot({
+      match,
+      clubs,
+      cards,
+      forceProbe: true,
+    });
+    setOfficialSnapshot(snap);
+    setLineupLoading(false);
+  };
 
   const cardById = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards]);
   const homeClub = useMemo(
@@ -236,11 +323,74 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
   const awayStandingsTotal = leagueHub?.standings.total.find((r) => r.clubId === match.awayClubId);
   const awayStandingsVenue = leagueHub?.standings.away.find((r) => r.clubId === match.awayClubId);
 
-  const homeTopStar = homeLineup.starters[0]
-    ? [...homeLineup.starters].sort((a, b) => b.player.ovr - a.player.ovr)[0]?.player
+  const anyOfficialConfirmed = Boolean(
+    officialSnapshot && (officialSnapshot.home.isOfficial || officialSnapshot.away.isOfficial)
+  );
+  const bothOfficialConfirmed = Boolean(
+    officialSnapshot && officialSnapshot.home.isOfficial && officialSnapshot.away.isOfficial
+  );
+  const showingOfficial = anyOfficialConfirmed && lineupViewMode === 'official';
+  const recalibrated = officialSnapshot?.recalibratedPrediction || null;
+
+  const displayHomeStarters: {
+    slot: (typeof homeLineup.starters)[number]['slot'];
+    player: FutCard;
+    meta?: OfficialPlayerMatchMeta;
+  }[] =
+    showingOfficial && officialSnapshot?.home.isOfficial
+      ? officialSnapshot.home.starters
+      : homeLineup.starters;
+
+  const displayAwayStarters: {
+    slot: (typeof awayLineup.starters)[number]['slot'];
+    player: FutCard;
+    meta?: OfficialPlayerMatchMeta;
+  }[] =
+    showingOfficial && officialSnapshot?.away.isOfficial
+      ? officialSnapshot.away.starters
+      : awayLineup.starters;
+
+  const displayHomeAvgOvr =
+    showingOfficial && officialSnapshot?.home.isOfficial
+      ? officialSnapshot.home.avgStarterOvr
+      : homeLineup.avgStarterOvr;
+  const displayAwayAvgOvr =
+    showingOfficial && officialSnapshot?.away.isOfficial
+      ? officialSnapshot.away.avgStarterOvr
+      : awayLineup.avgStarterOvr;
+
+  const displayHomeAtt =
+    showingOfficial && officialSnapshot?.home.isOfficial
+      ? officialSnapshot.home.rotation.attRating
+      : homeClub?.attRating ?? 78;
+  const displayAwayAtt =
+    showingOfficial && officialSnapshot?.away.isOfficial
+      ? officialSnapshot.away.rotation.attRating
+      : awayClub?.attRating ?? 78;
+
+  const displayHomeMid =
+    showingOfficial && officialSnapshot?.home.isOfficial
+      ? officialSnapshot.home.rotation.midRating
+      : homeClub?.midRating ?? 78;
+  const displayAwayMid =
+    showingOfficial && officialSnapshot?.away.isOfficial
+      ? officialSnapshot.away.rotation.midRating
+      : awayClub?.midRating ?? 78;
+
+  const displayHomeDef =
+    showingOfficial && officialSnapshot?.home.isOfficial
+      ? officialSnapshot.home.rotation.defRating
+      : homeClub?.defRating ?? 78;
+  const displayAwayDef =
+    showingOfficial && officialSnapshot?.away.isOfficial
+      ? officialSnapshot.away.rotation.defRating
+      : awayClub?.defRating ?? 78;
+
+  const homeTopStar = displayHomeStarters[0]
+    ? [...displayHomeStarters].sort((a, b) => b.player.ovr - a.player.ovr)[0]?.player
     : null;
-  const awayTopStar = awayLineup.starters[0]
-    ? [...awayLineup.starters].sort((a, b) => b.player.ovr - a.player.ovr)[0]?.player
+  const awayTopStar = displayAwayStarters[0]
+    ? [...displayAwayStarters].sort((a, b) => b.player.ovr - a.player.ovr)[0]?.player
     : null;
 
   const summarizeRecentForm = (clubId: string, list: MatchItem[]) => {
@@ -417,7 +567,15 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2 mt-4 pt-3 border-t border-slate-800/80">
             <div className="flex flex-wrap items-center gap-1.5">
               {[
-                { id: 'lineup', label: '11v11 阵容战术对位', icon: Compass },
+                {
+                  id: 'lineup',
+                  label: bothOfficialConfirmed
+                    ? '11v11 阵容战术对位 (✓官方首发)'
+                    : anyOfficialConfirmed
+                    ? '11v11 阵容战术对位 (⚡单方官方)'
+                    : '11v11 阵容战术对位 (主力推演)',
+                  icon: Compass,
+                },
                 { id: 'h2h', label: '积分交锋 & 近期盘路', icon: Users },
                 { id: 'odds', label: '欧亚大小指数 & AI波胆', icon: TrendingUp },
                 {
@@ -589,33 +747,291 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
                 )}
               </div>
             )}
+
+            {/* Live Official Starting XI AI Recalibration Strip */}
+            {recalibrated && anyOfficialConfirmed && (
+              <div className="pt-2.5 border-t border-emerald-500/25 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs">
+                <div className="flex items-start gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                  <div className="text-slate-200 leading-relaxed">
+                    <strong className="text-emerald-300 mr-1.5">⚡ 官方首发实时重算:</strong>
+                    {recalibrated.adjustmentNote}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0 text-[11px]">
+                  <span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 font-mono text-slate-300">
+                    实时 xG:{' '}
+                    <strong className="text-amber-300">{recalibrated.homeXg}</strong> :{' '}
+                    <strong className="text-sky-300">{recalibrated.awayXg}</strong>
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 font-mono text-slate-300">
+                    胜平负:{' '}
+                    <strong className="text-amber-300">{recalibrated.homeWinProb}%</strong> /{' '}
+                    {recalibrated.drawProb}% /{' '}
+                    <strong className="text-sky-300">{recalibrated.awayWinProb}%</strong>
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded border font-extrabold ${
+                      recalibrated.pickChanged
+                        ? 'bg-rose-500/20 border-rose-400/45 text-rose-200'
+                        : 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+                    }`}
+                  >
+                    {recalibrated.pickChanged
+                      ? `异动转向: ${recalibrated.pickLabel}`
+                      : `维持方向: ${recalibrated.pickLabel}`}
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* TAB 1: 11v11 Lineup & Tactical Comparison */}
           {activeTab === 'lineup' && (
             <div className="space-y-5">
+              {/* Official Team-Sheet Status & Mode Toggle Banner */}
+              <div
+                className={`rounded-xl border p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3 ${
+                  bothOfficialConfirmed
+                    ? 'bg-emerald-950/35 border-emerald-500/40'
+                    : officialSnapshot?.phase === 'awaiting_sheet' ||
+                      officialSnapshot?.phase === 'partial'
+                    ? 'bg-amber-950/30 border-amber-500/35'
+                    : 'bg-slate-900/90 border-slate-800'
+                }`}
+              >
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {bothOfficialConfirmed && officialSnapshot?.finalPreKickoffLocked ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 text-xs font-extrabold">
+                        <Lock className="w-3.5 h-3.5" />
+                        🔒 终版官方首发已锁定（已完成开赛前 {FINAL_LINEUP_CUTOFF_MINUTES} 分钟最后拉取）
+                      </span>
+                    ) : bothOfficialConfirmed ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/45 text-emerald-300 text-xs font-extrabold">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        ✓ 官方初版首发已同步（将于开赛前 {FINAL_LINEUP_CUTOFF_MINUTES} 分钟最后一次拉取终检）
+                      </span>
+                    ) : anyOfficialConfirmed ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/45 text-amber-300 text-xs font-extrabold">
+                        ⚡ 单方官方首发已公布 ·{officialSnapshot?.finalPreKickoffLocked ? ' 已达赛前15分钟封盘线' : ' 90秒轮询等待对手提交'}
+                      </span>
+                    ) : officialSnapshot?.phase === 'awaiting_sheet' ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 text-xs font-extrabold">
+                        ⏳ 已进入赛前名单窗口（距开赛 {Math.max(0, officialSnapshot.minutesToKickoff)} 分钟）·{officialSnapshot.finalPreKickoffLocked ? ' 已完成赛前15分最后核验' : ` 开赛前 ${FINAL_LINEUP_CUTOFF_MINUTES} 分钟执行最后一次拉取`}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold">
+                        📋 当前展示：剔除伤停后的「纸面健康最佳推演阵容」（非官方临场首发）
+                      </span>
+                    )}
+
+                    {officialSnapshot?.finalLockedAt ? (
+                      <span className="text-[11px] text-emerald-400/90 font-mono">
+                        终检锁定于 {officialSnapshot.finalLockedAt}
+                      </span>
+                    ) : (
+                      officialSnapshot?.fetchedAt && (
+                        <span className="text-[11px] text-slate-400 font-mono">
+                          检测于 {officialSnapshot.fetchedAt}
+                        </span>
+                      )
+                    )}
+                  </div>
+
+                  <p className="text-[11px] text-slate-400">
+                    {bothOfficialConfirmed
+                      ? showingOfficial
+                        ? officialSnapshot?.finalPreKickoffLocked
+                          ? `已完成开赛前 ${FINAL_LINEUP_CUTOFF_MINUTES} 分钟最后一次真实首发核验并停止赛前自动拉取，当前展示赛事官方确认终版 11 人首发。`
+                          : `当前已获取官方初版 11 人首发，系统将在开赛前 ${FINAL_LINEUP_CUTOFF_MINUTES} 分钟自动执行最后一次强制拉取以捕获热身临场换人并封盘锁定。`
+                        : '当前已切换为「赛前纸面最强推演」视角，点击右侧按钮可切回官方真实首发。'
+                      : match.status === 'pre'
+                      ? officialSnapshot && officialSnapshot.minutesToKickoff > PRE_KICKOFF_PROBE_MINUTES
+                        ? `五大联赛俱乐部通常在开赛前 60~75 分钟提交官方名单（当前距开赛约 ${Math.floor(
+                            officialSnapshot.minutesToKickoff / 60
+                          )}小时${officialSnapshot.minutesToKickoff % 60}分）；系统将于 T-${PRE_KICKOFF_PROBE_MINUTES}m 开启探测并在 T-${FINAL_LINEUP_CUTOFF_MINUTES}m 执行最后一次终检锁定。`
+                        : '俱乐部尚未完成官方首发提报，当前暂以剔除已知伤病/红黄牌停赛后的理论最强 11 人作为参考。'
+                      : '当前未能读取单场官方名单接口，暂以剔除伤停后的主力框架展示。'}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {anyOfficialConfirmed && (
+                    <div className="inline-flex rounded-xl bg-slate-950 border border-slate-800 p-0.5 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setLineupViewMode('official')}
+                        className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer transition-colors ${
+                          lineupViewMode === 'official'
+                            ? 'bg-emerald-500 text-slate-950'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        ✓ 官方真实首发
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setLineupViewMode('projected')}
+                        className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer transition-colors ${
+                          lineupViewMode === 'projected'
+                            ? 'bg-amber-400 text-slate-950'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        纸面最强对比
+                      </button>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleManualProbeLineup}
+                    disabled={lineupLoading}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer disabled:opacity-60"
+                  >
+                    {lineupLoading ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                    ) : (
+                      <RefreshCw className="w-3.5 h-3.5 text-emerald-400" />
+                    )}
+                    {anyOfficialConfirmed ? '刷新名单' : '探测官方首发'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Late Warm-Up Replacement Alert (detected between initial T-60m pull and final T-15m pull!) */}
+              {officialSnapshot && officialSnapshot.lateWarmupSwaps.length > 0 && (
+                <div className="rounded-xl bg-rose-950/45 border border-rose-500/45 p-3 flex flex-wrap items-center gap-2 text-xs text-rose-100">
+                  <span className="px-2 py-0.5 rounded bg-rose-500 text-white font-extrabold text-[11px]">
+                    🚨 赛前15分钟热身临场换将
+                  </span>
+                  {officialSnapshot.lateWarmupSwaps.map((sw, idx) => (
+                    <span key={`${sw.clubNameZh}_${idx}`} className="text-rose-200">
+                      [{sw.clubNameZh}] <strong>{sw.inPlayer.nameZh || sw.inPlayer.shortName}</strong>{' '}
+                      临场顶替 <strong>{sw.outPlayer.nameZh || sw.outPlayer.shortName}</strong> 进入终版首发
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {/* Official Starting XI vs Paper Best Rotation Audit Panel */}
+              {anyOfficialConfirmed && officialSnapshot && (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                  {[
+                    {
+                      clubName: match.homeNameZh,
+                      team: officialSnapshot.home,
+                      tone: 'amber',
+                    },
+                    {
+                      clubName: match.awayNameZh,
+                      team: officialSnapshot.away,
+                      tone: 'sky',
+                    },
+                  ].map((item) => {
+                    const rot = item.team.rotation;
+                    const sevBadge = !item.team.isOfficial
+                      ? {
+                          text: '待官方提交',
+                          cls: 'bg-slate-800 text-slate-300 border-slate-700',
+                        }
+                      : rot.severity === 'heavy_rotation'
+                      ? {
+                          text: `⚠️ 大幅轮换 (${rot.ovrDelta >= 0 ? '+' : ''}${rot.ovrDelta})`,
+                          cls: 'bg-rose-500/20 text-rose-300 border-rose-400/45',
+                        }
+                      : rot.severity === 'minor_rotation'
+                      ? {
+                          text: `局部轮换 (${rot.ovrDelta >= 0 ? '+' : ''}${rot.ovrDelta})`,
+                          cls: 'bg-amber-500/20 text-amber-300 border-amber-400/40',
+                        }
+                      : {
+                          text: `✓ 全主力尽出 (${rot.ovrDelta >= 0 ? '+' : ''}${rot.ovrDelta})`,
+                          cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40',
+                        };
+
+                    return (
+                      <div
+                        key={item.clubName}
+                        className="rounded-xl bg-slate-900/90 border border-slate-800 p-3.5 space-y-2 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-extrabold text-white">
+                            {item.clubName} · 临场首发轮换审计
+                          </span>
+                          <span className={`px-2 py-0.5 rounded border text-[11px] font-bold ${sevBadge.cls}`}>
+                            {sevBadge.text}
+                          </span>
+                        </div>
+
+                        <p className="text-[11px] text-slate-300">{rot.summaryText}</p>
+
+                        {item.team.isOfficial &&
+                          (rot.rotatedToBench.length > 0 ||
+                            rot.rotatedOutOfSquad.length > 0 ||
+                            rot.surpriseStarters.length > 0) && (
+                            <div className="flex flex-wrap gap-1.5 pt-1">
+                              {rot.rotatedToBench.map((p) => (
+                                <button
+                                  key={`bench_${p.id}`}
+                                  type="button"
+                                  onClick={() => onSelectCard(p)}
+                                  className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/35 text-[11px] text-amber-200 cursor-pointer"
+                                >
+                                  主力替补: <strong>{p.nameZh || p.shortName}</strong> ({p.ovr})
+                                </button>
+                              ))}
+                              {rot.rotatedOutOfSquad.map((p) => (
+                                <button
+                                  key={`out_${p.id}`}
+                                  type="button"
+                                  onClick={() => onSelectCard(p)}
+                                  className="px-2 py-0.5 rounded bg-rose-500/15 border border-rose-400/35 text-[11px] text-rose-200 cursor-pointer"
+                                >
+                                  未进名单: <strong>{p.nameZh || p.shortName}</strong> ({p.ovr})
+                                </button>
+                              ))}
+                              {rot.surpriseStarters.slice(0, 4).map((p) => (
+                                <button
+                                  key={`surp_${p.id}`}
+                                  type="button"
+                                  onClick={() => onSelectCard(p)}
+                                  className="px-2 py-0.5 rounded bg-sky-500/15 border border-sky-400/35 text-[11px] text-sky-200 cursor-pointer"
+                                >
+                                  轮换首发: <strong>{p.nameZh || p.shortName}</strong> ({p.ovr})
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
               {/* 4-Line Strength Comparison Bars */}
               <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
                 {[
                   {
-                    label: '首发均评 OVR',
-                    h: homeLineup.avgStarterOvr,
-                    a: awayLineup.avgStarterOvr,
+                    label: showingOfficial ? '真实首发均评 OVR' : '推演首发均评 OVR',
+                    h: displayHomeAvgOvr,
+                    a: displayAwayAvgOvr,
                   },
                   {
                     label: '锋线终结 ATT',
-                    h: homeClub?.attRating ?? 78,
-                    a: awayClub?.attRating ?? 78,
+                    h: displayHomeAtt,
+                    a: displayAwayAtt,
                   },
                   {
                     label: '中场控制 MID',
-                    h: homeClub?.midRating ?? 78,
-                    a: awayClub?.midRating ?? 78,
+                    h: displayHomeMid,
+                    a: displayAwayMid,
                   },
                   {
                     label: '后防稳固 DEF',
-                    h: homeClub?.defRating ?? 78,
-                    a: awayClub?.defRating ?? 78,
+                    h: displayHomeDef,
+                    a: displayAwayDef,
                   },
                 ].map((metric) => {
                   const hLead = metric.h >= metric.a;
@@ -656,30 +1072,71 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
                 })}
               </div>
 
-              {/* Twin Green Pitches (11v11 Projected Starting Lineups) */}
+              {/* Twin Green Pitches (11v11 Official Confirmed or Projected Starting Lineups) */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                 {[
                   {
-                    sideTitle: `${match.homeNameZh} 预计首发`,
+                    isOfficial: Boolean(showingOfficial && officialSnapshot?.home.isOfficial),
+                    sideTitle:
+                      showingOfficial && officialSnapshot?.home.isOfficial
+                        ? `${match.homeNameZh} 官方首发`
+                        : `${match.homeNameZh} 主力推演首发`,
                     accent: 'amber',
                     coach: homeCoach,
-                    lineup: homeLineup,
+                    formation:
+                      showingOfficial && officialSnapshot?.home.isOfficial
+                        ? officialSnapshot.home.formation
+                        : homeLineup.formation,
+                    starters: displayHomeStarters,
+                    officialBench:
+                      showingOfficial && officialSnapshot?.home.isOfficial
+                        ? officialSnapshot.home.bench
+                        : null,
+                    projectedBench: homeLineup.bench,
+                    unavailable: homeLineup.unavailable,
                   },
                   {
-                    sideTitle: `${match.awayNameZh} 预计首发`,
+                    isOfficial: Boolean(showingOfficial && officialSnapshot?.away.isOfficial),
+                    sideTitle:
+                      showingOfficial && officialSnapshot?.away.isOfficial
+                        ? `${match.awayNameZh} 官方首发`
+                        : `${match.awayNameZh} 主力推演首发`,
                     accent: 'sky',
                     coach: awayCoach,
-                    lineup: awayLineup,
+                    formation:
+                      showingOfficial && officialSnapshot?.away.isOfficial
+                        ? officialSnapshot.away.formation
+                        : awayLineup.formation,
+                    starters: displayAwayStarters,
+                    officialBench:
+                      showingOfficial && officialSnapshot?.away.isOfficial
+                        ? officialSnapshot.away.bench
+                        : null,
+                    projectedBench: awayLineup.bench,
+                    unavailable: awayLineup.unavailable,
                   },
                 ].map((side) => (
                   <div
                     key={side.sideTitle}
-                    className="rounded-2xl bg-slate-900/85 border border-slate-800 p-4 space-y-3"
+                    className={`rounded-2xl bg-slate-900/85 border p-4 space-y-3 ${
+                      side.isOfficial ? 'border-emerald-500/35' : 'border-slate-800'
+                    }`}
                   >
                     {/* Coach & Formation Header */}
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <div>
-                        <h4 className="text-sm font-extrabold text-white">{side.sideTitle}</h4>
+                        <div className="flex items-center gap-2">
+                          <h4 className="text-sm font-extrabold text-white">{side.sideTitle}</h4>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold border ${
+                              side.isOfficial
+                                ? 'bg-emerald-500/20 border-emerald-400/45 text-emerald-300'
+                                : 'bg-slate-800 border-slate-700 text-slate-400'
+                            }`}
+                          >
+                            {side.isOfficial ? '✓ 官方名单' : '纸面推演'}
+                          </span>
+                        </div>
                         <p className="text-[11px] text-slate-400">
                           主帅:{' '}
                           {side.coach ? (
@@ -697,7 +1154,7 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
                         </p>
                       </div>
                       <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-xs font-fut font-bold">
-                        {side.lineup.formation}
+                        {side.formation}
                       </span>
                     </div>
 
@@ -708,9 +1165,9 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
                       <div className="absolute left-3 right-3 top-1/2 border-t border-emerald-400/20 pointer-events-none" />
                       <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-20 h-20 rounded-full border border-emerald-400/20 pointer-events-none" />
 
-                      {side.lineup.starters.map(({ slot, player }) => (
+                      {side.starters.map(({ slot, player, meta }, idx) => (
                         <button
-                          key={`${slot.role}_${player.id}`}
+                          key={`${slot.role}_${player.id}_${idx}`}
                           type="button"
                           onClick={() => onSelectCard(player)}
                           style={{ left: `${slot.x}%`, top: `${slot.y}%` }}
@@ -718,11 +1175,13 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
                           title={`点击查看 ${player.nameZh || player.name} 月度动态角色卡`}
                         >
                           <div
-                            className={`w-9 h-9 rounded-xl flex flex-col items-center justify-center border shadow-lg transition-transform group-hover:scale-110 ${
+                            className={`relative w-9 h-9 rounded-xl flex flex-col items-center justify-center border shadow-lg transition-transform group-hover:scale-110 ${
                               player.rarity === 'potm'
                                 ? 'bg-fuchsia-950/95 border-fuchsia-400 text-fuchsia-200'
                                 : player.rarity === 'totw'
                                 ? 'bg-slate-950 border-amber-400 text-amber-300'
+                                : meta?.isSurpriseStarter
+                                ? 'bg-sky-950/95 border-sky-400 text-sky-200'
                                 : 'bg-slate-900/95 border-slate-500 text-white'
                             }`}
                           >
@@ -732,40 +1191,82 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
                             <span className="text-[8px] text-slate-300 leading-none mt-0.5">
                               {slot.role}
                             </span>
+                            {meta?.isSurpriseStarter && (
+                              <span
+                                title="相比纸面最强阵容的本场轮换首发"
+                                className="absolute -top-1.5 -left-1.5 px-1 rounded bg-sky-500 text-slate-950 text-[8px] font-extrabold leading-tight"
+                              >
+                                轮
+                              </span>
+                            )}
+                            {meta && meta.goals > 0 && (
+                              <span className="absolute -top-1.5 -right-1.5 px-1 rounded-full bg-emerald-400 text-slate-950 text-[8px] font-extrabold leading-tight">
+                                ⚽{meta.goals > 1 ? meta.goals : ''}
+                              </span>
+                            )}
+                            {meta?.redCard ? (
+                              <span className="absolute -bottom-1 -right-1 w-2.5 h-3 rounded-xs bg-rose-600 border border-white" />
+                            ) : meta?.yellowCard ? (
+                              <span className="absolute -bottom-1 -right-1 w-2.5 h-3 rounded-xs bg-amber-400 border border-slate-950" />
+                            ) : null}
                           </div>
-                          <span className="mt-0.5 px-1.5 py-0.2 rounded bg-slate-950/90 text-[10px] font-bold text-slate-100 max-w-[78px] truncate border border-slate-800">
+                          <span className="mt-0.5 px-1.5 py-0.2 rounded bg-slate-950/90 text-[10px] font-bold text-slate-100 max-w-[84px] truncate border border-slate-800">
                             {player.nameZh || player.shortName}
+                            {meta?.subbedOut ? ` ↓${meta.subOutMinute || ''}` : ''}
                           </span>
                         </button>
                       ))}
                     </div>
 
-                    {/* Key Bench Players */}
+                    {/* Official Matchday Bench or Projected Key Bench */}
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                      <span className="text-slate-500 font-semibold">主要替补:</span>
-                      {side.lineup.bench.slice(0, 5).map((bp) => (
-                        <button
-                          key={bp.id}
-                          type="button"
-                          onClick={() => onSelectCard(bp)}
-                          className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 hover:border-amber-400/50 text-slate-300 cursor-pointer"
-                        >
-                          {bp.nameZh || bp.shortName}{' '}
-                          <strong className="text-amber-300 font-fut">{bp.ovr}</strong>
-                        </button>
-                      ))}
+                      <span className="text-slate-500 font-semibold">
+                        {side.officialBench ? `官方替补席 (${side.officialBench.length}人):` : '主要替补:'}
+                      </span>
+                      {side.officialBench
+                        ? side.officialBench.slice(0, 9).map(({ player: bp, meta }) => (
+                            <button
+                              key={`${bp.id}_${meta.espnAthleteId}`}
+                              type="button"
+                              onClick={() => onSelectCard(bp)}
+                              className={`px-2 py-0.5 rounded border cursor-pointer ${
+                                meta.subbedIn
+                                  ? 'bg-emerald-950/60 border-emerald-500/45 text-emerald-200'
+                                  : 'bg-slate-950 border-slate-800 hover:border-amber-400/50 text-slate-300'
+                              }`}
+                            >
+                              {bp.nameZh || bp.shortName}{' '}
+                              <strong className="text-amber-300 font-fut">{bp.ovr}</strong>
+                              {meta.subbedIn && (
+                                <span className="ml-1 text-[10px] text-emerald-400 font-mono">
+                                  ↑{meta.subInMinute || '替补'}
+                                </span>
+                              )}
+                            </button>
+                          ))
+                        : side.projectedBench.slice(0, 5).map((bp) => (
+                            <button
+                              key={bp.id}
+                              type="button"
+                              onClick={() => onSelectCard(bp)}
+                              className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 hover:border-amber-400/50 text-slate-300 cursor-pointer"
+                            >
+                              {bp.nameZh || bp.shortName}{' '}
+                              <strong className="text-amber-300 font-fut">{bp.ovr}</strong>
+                            </button>
+                          ))}
                     </div>
 
                     {/* Real Injuries & Suspensions (伤停阵容 - 对标 odds.500.com) */}
                     <div className="pt-2 border-t border-slate-800/70 space-y-1">
                       <span className="text-[11px] font-bold text-rose-300">
-                        伤停与禁赛缺阵 ({side.lineup.unavailable.length}人):
+                        伤停与禁赛缺阵 ({side.unavailable.length}人):
                       </span>
-                      {side.lineup.unavailable.length === 0 ? (
+                      {side.unavailable.length === 0 ? (
                         <div className="text-[11px] text-emerald-400/90">全员齐整，无主力伤停缺席</div>
                       ) : (
                         <div className="flex flex-wrap gap-1.5">
-                          {side.lineup.unavailable.slice(0, 8).map((up) => (
+                          {side.unavailable.slice(0, 8).map((up) => (
                             <button
                               key={up.id}
                               type="button"
@@ -1174,7 +1675,7 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
                         </td>
                       </tr>
                       <tr>
-                        <td className="py-2 text-left text-amber-300 font-bold">AI 模型</td>
+                        <td className="py-2 text-left text-amber-300 font-bold">纸面 AI</td>
                         <td className="py-2 font-mono font-bold text-amber-300">
                           {match.prediction.homeWinProb}%
                         </td>
@@ -1185,6 +1686,22 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
                           {match.prediction.awayWinProb}%
                         </td>
                       </tr>
+                      {recalibrated && anyOfficialConfirmed && (
+                        <tr className="bg-emerald-950/30">
+                          <td className="py-2 text-left text-emerald-300 font-extrabold">
+                            ⚡首发重算
+                          </td>
+                          <td className="py-2 font-mono font-extrabold text-emerald-300">
+                            {recalibrated.homeWinProb}%
+                          </td>
+                          <td className="py-2 font-mono font-bold text-slate-100">
+                            {recalibrated.drawProb}%
+                          </td>
+                          <td className="py-2 font-mono font-extrabold text-emerald-300">
+                            {recalibrated.awayWinProb}%
+                          </td>
+                        </tr>
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -1304,15 +1821,30 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
 
               {/* Exact Scoreline (波胆) Top 6 Matrix */}
               <div className="rounded-xl bg-slate-900/90 border border-slate-800 p-4 space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="flex items-center gap-1.5 text-xs font-extrabold text-white">
                     <BarChart3 className="w-3.5 h-3.5 text-amber-400" />
-                    Dixon-Coles 泊松模型波胆比分概率 Top 6（主队预期 {match.prediction.homeXg} :{' '}
-                    {match.prediction.awayXg} 客队预期）
+                    Dixon-Coles 泊松模型波胆比分概率 Top 6（主队预期{' '}
+                    {recalibrated && anyOfficialConfirmed
+                      ? recalibrated.homeXg
+                      : match.prediction.homeXg}{' '}
+                    :{' '}
+                    {recalibrated && anyOfficialConfirmed
+                      ? recalibrated.awayXg
+                      : match.prediction.awayXg}{' '}
+                    客队预期）
                   </h4>
+                  {recalibrated && anyOfficialConfirmed && (
+                    <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/35 text-[10px] font-bold text-emerald-300">
+                      ⚡ 已按官方真实首发 11 人校准预期进球
+                    </span>
+                  )}
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
-                  {match.prediction.topScores.map((sc, i) => (
+                  {(recalibrated && anyOfficialConfirmed
+                    ? recalibrated.topScores
+                    : match.prediction.topScores
+                  ).map((sc, i) => (
                     <div
                       key={sc.score}
                       className={`rounded-xl p-3 text-center border ${

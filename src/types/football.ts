@@ -800,3 +800,123 @@ export interface CustomExperienceRule {
   ruleText: string;
   enabled: boolean;
 }
+
+/* ============================================================================
+ * Real Pre-Kickoff (~60m) / Live / Post-Match Official Matchday Lineup Types
+ * ========================================================================== */
+
+export type OfficialLineupPhase =
+  | 'far_pre'         // > 90m before kickoff: official team sheet not yet due
+  | 'awaiting_sheet'  // <= 90m before kickoff: probed ESPN/Opta, awaiting club submission
+  | 'partial'         // One side has submitted official 11, awaiting opponent
+  | 'confirmed'       // Both sides' 11 official starters confirmed by Opta/ESPN
+  | 'unavailable';    // Network offline or historical summary roster unavailable
+
+export interface OfficialPlayerMatchMeta {
+  espnAthleteId: string;
+  displayName: string;
+  jersey: string;
+  espnPosition: string;
+  formationPlace: number | null;
+  isStarter: boolean;
+  subbedIn: boolean;
+  subInMinute: string | null;
+  subbedOut: boolean;
+  subOutMinute: string | null;
+  yellowCard: boolean;
+  redCard: boolean;
+  goals: number;
+  isSynthesizedCard?: boolean;
+  isSurpriseStarter?: boolean;
+}
+
+export interface OfficialBenchEntry {
+  player: FutCard;
+  meta: OfficialPlayerMatchMeta;
+}
+
+export interface OfficialRotationDiff {
+  projectedAvgOvr: number;
+  officialAvgOvr: number;
+  ovrDelta: number;                // officialAvgOvr - projectedAvgOvr
+  attRating: number;
+  midRating: number;
+  defRating: number;
+  projectedAttRating: number;
+  projectedMidRating: number;
+  projectedDefRating: number;
+  rotatedToBench: FutCard[];       // Fit expected starters sitting on official bench
+  rotatedOutOfSquad: FutCard[];    // Fit expected starters left out of matchday squad
+  surpriseStarters: FutCard[];     // Actual starters who were not in paper best XI
+  severity: 'full_strength' | 'minor_rotation' | 'heavy_rotation';
+  summaryText: string;
+}
+
+export interface OfficialTeamLineup {
+  isOfficial: boolean;
+  formation: string;
+  starters: {
+    slot: {
+      role: string;
+      preferPos: string[];
+      preferGroup: 'GK' | 'DEF' | 'MID' | 'FWD';
+      x: number;
+      y: number;
+    };
+    player: FutCard;
+    meta?: OfficialPlayerMatchMeta;
+  }[];
+  bench: OfficialBenchEntry[];
+  avgStarterOvr: number;
+  rotation: OfficialRotationDiff;
+}
+
+export interface RecalibratedPredictionResult {
+  homeXg: number;
+  awayXg: number;
+  homeWinProb: number;
+  drawProb: number;
+  awayWinProb: number;
+  over25Prob: number;
+  bttsProb: number;
+  pickCode: string;
+  pickLabel: string;
+  topScores: ExactScoreProb[];
+  netHomeOvrEdgeShift: number;     // (homeOvrDelta - awayOvrDelta)
+  pickChanged: boolean;
+  adjustmentNote: string;
+}
+
+export interface LateWarmupSwap {
+  side: 'home' | 'away';
+  clubNameZh: string;
+  inPlayer: FutCard;
+  outPlayer: FutCard;
+}
+
+export interface OfficialMatchLineupSnapshot {
+  matchId: string;
+  leagueId: LeagueId;
+  phase: OfficialLineupPhase;
+  minutesToKickoff: number;
+  fetchedAt: string;
+  /** True once the T-15m final pre-kickoff pull has executed and locked the starting XI */
+  finalPreKickoffLocked: boolean;
+  finalLockedAt: string | null;
+  lateWarmupSwaps: LateWarmupSwap[];
+  home: OfficialTeamLineup;
+  away: OfficialTeamLineup;
+  recalibratedPrediction: RecalibratedPredictionResult | null;
+}
+
+export interface MatchLineupBadgeInfo {
+  matchId: string;
+  confirmed: boolean;
+  partial: boolean;
+  finalLocked: boolean;
+  hasWarmupSwap: boolean;
+  heavyRotationSide: 'home' | 'away' | 'both' | null;
+  homeOvrDelta: number;
+  awayOvrDelta: number;
+  fetchedAt: string;
+}

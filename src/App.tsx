@@ -42,6 +42,7 @@ import {
   LeagueId,
   MatchHubDataset,
   MatchItem,
+  MatchLineupBadgeInfo,
   MatchReviewRecord,
   MonthlyDataset,
 } from './types/football';
@@ -57,6 +58,10 @@ import {
   loadMonthlyDatasetWithFallback,
 } from './utils/dataLoader';
 import { fetchLiveEspnUpdatesForDates } from './utils/liveScoreService';
+import {
+  getNextPreKickoffScheduleDelayMs,
+  prefetchImminentMatchLineupBadges,
+} from './utils/officialLineupService';
 import { ActiveTab, useUserPreferences } from './utils/userPreferences';
 
 export const App: React.FC = () => {
@@ -66,6 +71,9 @@ export const App: React.FC = () => {
   const [matchHub, setMatchHub] = useState<MatchHubDataset | null>(null);
   const [staticReviewLedger, setStaticReviewLedger] = useState<AiReviewLedgerDataset | null>(null);
   const [livePatches, setLivePatches] = useState<Map<string, Partial<MatchItem>>>(
+    () => new Map()
+  );
+  const [lineupBadges, setLineupBadges] = useState<Map<string, MatchLineupBadgeInfo>>(
     () => new Map()
   );
   const [scoreChangedIds, setScoreChangedIds] = useState<Set<string>>(() => new Set());
@@ -283,13 +291,81 @@ export const App: React.FC = () => {
       setScoreChangedIds(res.scoreChangedIds);
       window.setTimeout(() => setScoreChangedIds(new Set()), 8000);
     }
+    if (currentDataset) {
+      const badgeUpdates = await prefetchImminentMatchLineupBadges({
+        matches: mergedMatches,
+        clubs: currentDataset.clubs,
+        cards: currentDataset.cards,
+      });
+      if (badgeUpdates.size > 0) {
+        setLineupBadges((prev) => {
+          const next = new Map(prev);
+          badgeUpdates.forEach((v, k) => next.set(k, v));
+          return next;
+        });
+      }
+    }
     setLiveStatus((prev) => ({
       ...prev,
       loading: false,
       lastFetchedAt: res.fetchedAt,
       online: res.online,
     }));
-  }, [matchHub, referenceDateBj, mergedMatches]);
+  }, [matchHub, referenceDateBj, mergedMatches, currentDataset]);
+
+  // Global Pre-Kickoff Lineup Scheduler:
+  // Probes matches entering [T-85m .. T-16m], then wakes up at exact T-15m for the FINAL pre-kickoff pull & lock!
+  useEffect(() => {
+    if (!currentDataset || mergedMatches.length === 0) return;
+    let cancelled = false;
+    let timer: number | null = null;
+
+    const clearNext = () => {
+      if (timer !== null) {
+        window.clearTimeout(timer);
+        timer = null;
+      }
+    };
+
+    const runSweepAndSchedule = async () => {
+      clearNext();
+      if (cancelled) return;
+      const badgeUpdates = await prefetchImminentMatchLineupBadges({
+        matches: mergedMatches,
+        clubs: currentDataset.clubs,
+        cards: currentDataset.cards,
+      });
+      if (!cancelled && badgeUpdates.size > 0) {
+        setLineupBadges((prev) => {
+          const next = new Map(prev);
+          badgeUpdates.forEach((v, k) => next.set(k, v));
+          return next;
+        });
+      }
+      if (cancelled) return;
+      const delayMs = getNextPreKickoffScheduleDelayMs(mergedMatches);
+      if (delayMs !== null) {
+        timer = window.setTimeout(() => {
+          void runSweepAndSchedule();
+        }, delayMs);
+      }
+    };
+
+    void runSweepAndSchedule();
+
+    const onVis = () => {
+      if (document.visibilityState === 'visible') {
+        void runSweepAndSchedule();
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+
+    return () => {
+      cancelled = true;
+      clearNext();
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [mergedMatches, currentDataset]);
 
   // 1. Silent initial calibration once match_hub.json finishes loading
   useEffect(() => {
@@ -735,6 +811,7 @@ export const App: React.FC = () => {
                 favoriteClubIds={favoriteClubIdSet}
                 simSelections={simSelections}
                 scoreChangedIds={scoreChangedIds}
+                lineupBadges={lineupBadges}
                 matchCenterPrefs={prefs.matchCenter}
                 onUpdatePrefs={updateMatchCenterPrefs}
                 liveStatus={{
