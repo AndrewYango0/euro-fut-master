@@ -1,15 +1,23 @@
-name: Monthly European Football FIFA Cards & Pages Deploy
+name: Weekly & Monthly European Football FIFA Cards & Intel Sync
 
 on:
   push:
     branches: [main]
   schedule:
-    # 01:00 UTC = 09:00 Asia/Shanghai (Beijing Time) on the 1st and 15th of every month
-    - cron: '0 1 1,15 * *'
+    # Weekly post-matchday sync: Every Monday 01:00 UTC (09:00 Beijing Time) - captures weekend red/yellow cards, bans, injuries & locker-room conflicts
+    - cron: '0 1 * * 1'
+    # Weekly pre-matchday sync: Every Friday 01:00 UTC (09:00 Beijing Time) - captures press-conference injury updates, expected returns & team news
+    - cron: '0 1 * * 5'
+    # Monthly edition rollover: 1st of every month at 01:00 UTC (09:00 Beijing Time)
+    - cron: '0 1 1 * *'
   workflow_dispatch:
     inputs:
+      mode:
+        description: 'Sync mode: weekly-sync (fast weekly injuries/cards/conflicts) or auto-sync (full monthly rollover)'
+        required: false
+        default: 'weekly-sync'
       month:
-        description: 'Target month in YYYY-MM (leave empty for --auto-sync)'
+        description: 'Optional target month in YYYY-MM (overrides mode when set)'
         required: false
         default: ''
 
@@ -35,16 +43,21 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Sync latest European Top-5 Leagues FIFA cards
+      - name: Sync latest European Top-5 Leagues FIFA cards & weekly intel
         if: github.event_name != 'push'
         env:
           INPUT_MONTH: ${{ github.event.inputs.month }}
+          INPUT_MODE: ${{ github.event.inputs.mode }}
+          CRON_EXPR: ${{ github.event.schedule }}
         run: |
           if [ -n "$INPUT_MONTH" ]; then
             python pipeline/generate_monthly_cards.py --month "$INPUT_MONTH" --refresh
-          else
+          elif [ "$CRON_EXPR" = "0 1 1 * *" ] || [ "$INPUT_MODE" = "auto-sync" ] || [ "$(date -u +%d)" -le 3 ]; then
             python pipeline/generate_monthly_cards.py --auto-sync
+          else
+            python pipeline/generate_monthly_cards.py --weekly-sync
           fi
+          python pipeline/generate_match_hub.py --refresh
 
       - name: Commit updated monthly card JSON snapshots
         if: github.event_name != 'push'

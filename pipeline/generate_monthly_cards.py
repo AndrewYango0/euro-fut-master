@@ -39,6 +39,7 @@ PROJECT_ROOT = SCRIPT_DIR.parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from star_names_zh import STAR_NAMES_ZH  # noqa: E402
+from weekly_intel import enrich_dataset_with_weekly_intel  # noqa: E402
 
 CACHE_DIR = SCRIPT_DIR / "cache"
 OUTPUT_DIR = PROJECT_ROOT / "public" / "data"
@@ -528,6 +529,7 @@ def classify_coach_rarity(ovr: int, is_potm: bool, is_totw: bool) -> str:
 def fetch_league_clubs_and_rosters(
     coaches_reg: dict[str, Any],
     refresh: bool = False,
+    refresh_standings_only: bool = False,
 ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, dict[str, Any]]]:
     """Fetches all 96 clubs, current standings, and full squad rosters across the 5 leagues."""
     league_clubs: dict[str, list[dict[str, Any]]] = {}
@@ -546,7 +548,7 @@ def fetch_league_clubs_and_rosters(
             st_resp = fetch_cached(
                 f"https://site.api.espn.com/apis/v2/sports/soccer/{lid}/standings",
                 f"espn/{lid}_standings.json",
-                refresh=refresh,
+                refresh=refresh or refresh_standings_only,
             )
             entries = (st_resp.get("children") or [{}])[0].get("standings", {}).get("entries", [])
             for idx, ent in enumerate(entries, start=1):
@@ -606,10 +608,13 @@ def fetch_league_clubs_and_rosters(
     def pull_roster(club: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         lid = club["leagueId"]
         tid = club["espnId"]
+        subpath = f"espn/rosters/{lid}_{tid}.json"
+        cfile = CACHE_DIR / subpath
+        roster_stale = (not cfile.exists()) or ((time.time() - cfile.stat().st_mtime) > 7 * 86400)
         data = fetch_cached(
             f"https://site.api.espn.com/apis/site/v2/sports/soccer/{lid}/teams/{tid}?enable=roster",
-            f"espn/rosters/{lid}_{tid}.json",
-            refresh=refresh,
+            subpath,
+            refresh=refresh or (refresh_standings_only and roster_stale),
         )
         return club["id"], data
 
@@ -798,11 +803,16 @@ def build_scout_report_coach(
 def generate_months(
     months: list[str],
     refresh: bool = False,
+    weekly_sync: bool = False,
 ) -> None:
     coaches_reg: dict[str, Any] = json.loads(COACHES_FILE.read_text(encoding="utf-8"))
     ea_db = load_ea_fc_index(refresh=False)
     matcher = PlayerMatcher(ea_db["players"])
-    league_clubs, rosters_by_club = fetch_league_clubs_and_rosters(coaches_reg, refresh=refresh)
+    league_clubs, rosters_by_club = fetch_league_clubs_and_rosters(
+        coaches_reg,
+        refresh=refresh,
+        refresh_standings_only=weekly_sync,
+    )
 
     # Track cumulative dynamic OVR & attribute offsets across sequential months
     prev_ovr_map: dict[str, int] = {}
@@ -829,7 +839,11 @@ def generate_months(
     for m_idx, month in enumerate(months):
         is_latest = m_idx == len(months) - 1
         print(f"\n=== Generating FIFA Cards Snapshot for {month} ===")
-        match_data = fetch_monthly_matches(month, is_latest_month=is_latest, refresh=refresh)
+        match_data = fetch_monthly_matches(
+            month,
+            is_latest_month=is_latest,
+            refresh=refresh or (weekly_sync and is_latest),
+        )
         club_month_map = match_data["clubMonth"]
         p_events = match_data["playerEvents"]
         p_name_events = match_data["playerNameEvents"]
@@ -1429,13 +1443,35 @@ def generate_months(
                 }
             )
 
+        weekly_meta: dict[str, Any] | None = None
+        if is_latest:
+            def _fetch_sb_for_disc(lid: str, yyyymm: str, do_ref: bool) -> Any:
+                return fetch_cached(
+                    f"https://site.api.espn.com/apis/site/v2/sports/soccer/{lid}/scoreboard?dates={yyyymm}",
+                    f"espn/scoreboards/{lid}_{yyyymm}.json",
+                    refresh=do_ref,
+                )
+
+            weekly_meta = enrich_dataset_with_weekly_intel(
+                cards=all_final_cards,
+                club_summaries=club_summaries,
+                league_clubs=league_clubs,
+                coaches_reg=coaches_reg,
+                target_month=month,
+                leagues=LEAGUES,
+                cache_dir=CACHE_DIR,
+                fetch_scoreboard_fn=_fetch_sb_for_disc,
+                refresh=refresh or weekly_sync,
+            )
+
         all_final_cards.sort(key=lambda x: (x["ovr"], x["formScore"]), reverse=True)
 
         ds = {
             "month": month,
             "generatedAt": datetime.now(timezone.utc).isoformat(),
             "season": "2026-27",
-            "dataSourceNote": "EA Sports FC Official Ratings Base + ESPN Top-5 Leagues Monthly Match Data",
+            "dataSourceNote": "EA Sports FC Official Ratings Base + ESPN Match Events + Weekly Injury/Discipline/Locker-Room Intel",
+            "weeklyIntel": weekly_meta,
             "totalClubs": len(club_summaries),
             "totalPlayers": sum(1 for x in all_final_cards if x["role"] == "player"),
             "totalCoaches": sum(1 for x in all_final_cards if x["role"] == "coach"),
@@ -1474,6 +1510,7 @@ def generate_months(
                 "potmCount": potm_cnt,
                 "totwCount": totw_cnt,
                 "generatedAt": mds["generatedAt"],
+                "weeklyIntel": mds.get("weeklyIntel"),
             }
         )
 
@@ -1515,6 +1552,11 @@ def main() -> None:
         action="store_true",
         help="Unattended scheduled mode: refreshes previous + current month at start of month, or current month mid-month",
     )
+    parser.add_argument(
+        "--weekly-sync",
+        action="store_true",
+        help="Weekly intelligence sync: refreshes current month match cards, live injuries, suspensions, and locker-room conflict news",
+    )
     parser.add_argument("--refresh", action="store_true", help="Force re-fetch live rosters and current month matches")
     parser.add_argument("--timeout", type=int, default=20, help="HTTP request timeout in seconds")
     parser.add_argument("--retries", type=int, default=4, help="HTTP retry count")
@@ -1526,6 +1568,8 @@ def main() -> None:
 
     if args.months:
         target_months = [m.strip() for m in args.months.split(",") if m.strip()]
+    elif args.weekly_sync:
+        target_months = [datetime.now().strftime("%Y-%m")]
     elif args.auto_sync:
         now = datetime.now()
         curr_ym = now.strftime("%Y-%m")
@@ -1543,7 +1587,7 @@ def main() -> None:
     else:
         target_months = [datetime.now().strftime("%Y-%m")]
 
-    generate_months(target_months, refresh=args.refresh)
+    generate_months(target_months, refresh=args.refresh, weekly_sync=args.weekly_sync)
 
 
 if __name__ == "__main__":

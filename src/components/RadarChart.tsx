@@ -63,7 +63,7 @@ export const RadarChart: React.FC<RadarChartProps> = ({
             key={ringVal}
             points={pts}
             fill="none"
-            stroke="rgba(148, 163, 184, 0.2)"
+            stroke="var(--radar-grid-stroke, rgba(148, 163, 184, 0.22))"
             strokeDasharray={ringVal === 80 ? '3 3' : undefined}
             strokeWidth="1"
           />
@@ -81,7 +81,7 @@ export const RadarChart: React.FC<RadarChartProps> = ({
               y1={cy}
               x2={end.x}
               y2={end.y}
-              stroke="rgba(148, 163, 184, 0.22)"
+              stroke="var(--radar-grid-stroke, rgba(148, 163, 184, 0.22))"
               strokeWidth="1"
             />
             <text
@@ -128,7 +128,7 @@ export const RadarChart: React.FC<RadarChartProps> = ({
                 cy={p.y}
                 r="3.4"
                 fill={s.color}
-                stroke="#070b14"
+                stroke="var(--radar-dot-stroke, #070b14)"
                 strokeWidth="1.2"
               />
             ))}

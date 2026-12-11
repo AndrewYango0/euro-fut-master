@@ -1,18 +1,26 @@
 import React, { useRef, useState } from 'react';
 import { toPng } from 'html-to-image';
 import {
+  AlertTriangle,
   Award,
+  Ban,
   Calendar,
+  CheckCircle2,
   Download,
+  ExternalLink,
   Flame,
   GitCompare,
+  Heart,
+  HeartPulse,
+  MessageSquareWarning,
+  Radio,
   Shield,
   Sparkles,
   TrendingDown,
   TrendingUp,
   X,
 } from 'lucide-react';
-import { FutCard } from '../types/football';
+import { FutCard, MatchItem } from '../types/football';
 import { getAttributeLabels, RARITY_THEMES } from '../utils/cardTheme';
 import { FutCardView } from './FutCardView';
 import { RadarChart } from './RadarChart';
@@ -22,6 +30,10 @@ interface CardDetailModalProps {
   onClose: () => void;
   onCompareToggle: (card: FutCard) => void;
   isCompared: boolean;
+  isFavorite?: boolean;
+  onToggleFavorite?: (cardId: string) => void;
+  nextClubMatch?: MatchItem | null;
+  onSelectMatch?: (match: MatchItem) => void;
   onSelectClub?: (clubId: string) => void;
 }
 
@@ -30,6 +42,10 @@ export const CardDetailModal: React.FC<CardDetailModalProps> = ({
   onClose,
   onCompareToggle,
   isCompared,
+  isFavorite = false,
+  onToggleFavorite,
+  nextClubMatch,
+  onSelectMatch,
   onSelectClub,
 }) => {
   const exportRef = useRef<HTMLDivElement>(null);
@@ -99,7 +115,7 @@ export const CardDetailModal: React.FC<CardDetailModalProps> = ({
                 <h2 className="text-lg font-bold text-white">
                   {card.nameZh ? `${card.nameZh} (${card.name})` : card.name}
                 </h2>
-                <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${theme.badgeBg}`}>
+                <span className={`theme-preserve-dark px-2 py-0.5 rounded-full text-xs font-bold ${theme.badgeBg}`}>
                   {theme.label}
                 </span>
               </div>
@@ -149,6 +165,21 @@ export const CardDetailModal: React.FC<CardDetailModalProps> = ({
                 {isCompared ? '已加入 PK 对比' : '加入 PK 对比'}
               </button>
 
+              {onToggleFavorite && (
+                <button
+                  type="button"
+                  onClick={() => onToggleFavorite(card.id)}
+                  className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl border font-bold text-xs transition-all cursor-pointer ${
+                    isFavorite
+                      ? 'bg-rose-500/20 border-rose-400 text-rose-300'
+                      : 'bg-slate-800/90 border-slate-700 text-slate-200 hover:border-rose-400'
+                  }`}
+                >
+                  <Heart className={`w-4 h-4 ${isFavorite ? 'fill-rose-400 text-rose-400' : ''}`} />
+                  {isFavorite ? '已收藏卡片' : '收藏球星卡'}
+                </button>
+              )}
+
               {onSelectClub && (
                 <button
                   type="button"
@@ -160,6 +191,20 @@ export const CardDetailModal: React.FC<CardDetailModalProps> = ({
                 >
                   <Shield className="w-4 h-4 text-emerald-400" />
                   查看{card.clubNameZh}战术板
+                </button>
+              )}
+
+              {nextClubMatch && onSelectMatch && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onSelectMatch(nextClubMatch);
+                  }}
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-400/15 border border-amber-400/40 hover:border-amber-300 text-amber-300 font-bold text-xs transition-all cursor-pointer"
+                >
+                  <Radio className="w-4 h-4" />
+                  下轮对阵: {nextClubMatch.homeNameZh} vs {nextClubMatch.awayNameZh}
                 </button>
               )}
             </div>
@@ -206,6 +251,204 @@ export const CardDetailModal: React.FC<CardDetailModalProps> = ({
                 ))}
               </div>
             </div>
+
+            {/* Weekly Injury, Suspension/Cards & Locker-Room Conflict Intelligence Panel */}
+            {card.weeklyIntel && (
+              <div className="rounded-xl bg-slate-900/85 border border-slate-800 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-2">
+                  <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-sky-400">
+                    <HeartPulse className="w-3.5 h-3.5 text-rose-400" />
+                    每周伤停 · 红黄牌累计 · 更衣室情报
+                  </span>
+                  <span className="text-[11px] text-slate-400">
+                    同步时间: {card.weeklyIntel.updatedAt.slice(0, 10)}
+                  </span>
+                </div>
+
+                {card.role === 'player' ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {/* Left: Injury & Match Availability */}
+                    <div className="rounded-lg bg-slate-950/80 border border-slate-800/90 p-3 space-y-1.5">
+                      <div className="text-[11px] font-semibold text-slate-400">当前身体与出战状态</div>
+                      {card.weeklyIntel.availability === 'injured' ? (
+                        <div className="space-y-1">
+                          <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-rose-500/20 border border-rose-500/40 text-xs font-extrabold text-rose-300">
+                            <HeartPulse className="w-3.5 h-3.5" />
+                            伤病缺阵 · {card.weeklyIntel.injuryType || '伤缺'}
+                          </div>
+                          <div className="text-[11px] text-slate-400 space-x-2">
+                            {card.weeklyIntel.injurySince && (
+                              <span>伤停起始: {card.weeklyIntel.injurySince}</span>
+                            )}
+                            <span>
+                              预计复出:{' '}
+                              <strong className="text-slate-200">
+                                {card.weeklyIntel.expectedReturn || '待医疗评估'}
+                              </strong>
+                            </span>
+                          </div>
+                        </div>
+                      ) : card.weeklyIntel.availability === 'doubtful' ? (
+                        <div className="space-y-1">
+                          <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-xs font-extrabold text-amber-300">
+                            <AlertTriangle className="w-3.5 h-3.5" />
+                            出战存疑 · {card.weeklyIntel.injuryType || '赛前评估'}
+                            {card.weeklyIntel.playChance != null
+                              ? ` (${card.weeklyIntel.playChance}%)`
+                              : ''}
+                          </div>
+                          {card.weeklyIntel.expectedReturn && (
+                            <div className="text-[11px] text-slate-400">
+                              预计恢复: {card.weeklyIntel.expectedReturn}
+                            </div>
+                          )}
+                        </div>
+                      ) : card.weeklyIntel.isSuspended ? (
+                        <div className="space-y-1">
+                          <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-red-600/25 border border-red-500/50 text-xs font-extrabold text-red-300">
+                            <Ban className="w-3.5 h-3.5" />
+                            本轮禁赛停赛
+                          </div>
+                          <div className="text-[11px] text-rose-200/90">
+                            {card.weeklyIntel.suspensionReason || '红黄牌纪律停赛'}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/35 text-xs font-bold text-emerald-300">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          健康可出战 · 无伤停限制
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Right: Season Cumulative Yellow / Red Cards & Suspension Countdown */}
+                    <div className="rounded-lg bg-slate-950/80 border border-slate-800/90 p-3 space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px] font-semibold text-slate-400">
+                        <span>本赛季联赛红黄牌累计</span>
+                        {card.weeklyIntel.lastCardDate && (
+                          <span>最近吃牌: {card.weeklyIntel.lastCardDate.slice(5)}</span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-yellow-400/15 border border-yellow-400/35 text-xs font-bold text-yellow-300">
+                          <span className="inline-block w-2.5 h-3.5 rounded-[2px] bg-yellow-400" />
+                          {card.weeklyIntel.seasonYellows} 黄牌
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/35 text-xs font-bold text-rose-300">
+                          <span className="inline-block w-2.5 h-3.5 rounded-[2px] bg-red-600" />
+                          {card.weeklyIntel.seasonReds} 红牌
+                        </span>
+                      </div>
+                      <div className="text-[11px]">
+                        {card.weeklyIntel.isSuspended ? (
+                          <span className="text-rose-300 font-bold">
+                            {card.weeklyIntel.suspensionReason}
+                          </span>
+                        ) : card.weeklyIntel.yellowWarning ? (
+                          <span className="text-amber-300 font-bold">
+                            ⚠ 距 {card.weeklyIntel.nextBanThreshold} 黄自动停赛仅差 1 张黄牌！
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">
+                            距下次累积停赛 ({card.weeklyIntel.nextBanThreshold}黄) 还差{' '}
+                            <strong className="text-slate-200">{card.weeklyIntel.cardsToBan}</strong>{' '}
+                            张
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  /* Coach Squad Availability & Dressing Room Overview */
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-bold ${
+                        card.weeklyIntel.conflictSeverity === 'conflict'
+                          ? 'bg-rose-500/20 border-rose-500/45 text-rose-300'
+                          : card.weeklyIntel.conflictSeverity === 'tension'
+                          ? 'bg-orange-500/20 border-orange-400/45 text-orange-300'
+                          : card.weeklyIntel.conflictSeverity === 'rumor'
+                          ? 'bg-amber-500/15 border-amber-400/35 text-amber-300'
+                          : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                      }`}
+                    >
+                      <MessageSquareWarning className="w-3.5 h-3.5" />
+                      更衣室状态: {card.weeklyIntel.conflictTag || '更衣室稳固'}
+                    </span>
+                    <span className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-slate-300">
+                      队内伤缺/存疑:{' '}
+                      <strong className="text-rose-300">
+                        {card.weeklyIntel.squadInjuredCount || 0}
+                      </strong>{' '}
+                      人
+                    </span>
+                    <span className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-slate-300">
+                      本轮禁赛:{' '}
+                      <strong className="text-red-400">
+                        {card.weeklyIntel.squadSuspendedCount || 0}
+                      </strong>{' '}
+                      人
+                    </span>
+                    <span className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-slate-300">
+                      黄牌预警:{' '}
+                      <strong className="text-yellow-300">
+                        {card.weeklyIntel.squadYellowRiskCount || 0}
+                      </strong>{' '}
+                      人
+                    </span>
+                  </div>
+                )}
+
+                {/* Internal Team / Player Conflict News Items */}
+                {card.weeklyIntel.conflictNews && card.weeklyIntel.conflictNews.length > 0 && (
+                  <div className="rounded-lg bg-orange-950/25 border border-orange-500/30 p-3 space-y-2">
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold text-orange-300">
+                      <MessageSquareWarning className="w-3.5 h-3.5" />
+                      近期队内矛盾 / 更衣室与帅位动态 ({card.weeklyIntel.conflictNews.length}条)
+                    </div>
+                    <div className="space-y-1.5">
+                      {card.weeklyIntel.conflictNews.map((item) => (
+                        <div
+                          key={item.id}
+                          className="flex items-start justify-between gap-2 text-xs text-slate-200"
+                        >
+                          <div className="space-y-0.5 min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`px-1.5 py-0.2 rounded text-[10px] font-bold ${
+                                  item.severity === 'conflict'
+                                    ? 'bg-rose-500/25 text-rose-300'
+                                    : item.severity === 'tension'
+                                    ? 'bg-orange-500/25 text-orange-300'
+                                    : 'bg-amber-500/20 text-amber-300'
+                                }`}
+                              >
+                                {item.categoryLabel}
+                              </span>
+                              <span className="font-medium leading-snug">{item.title}</span>
+                            </div>
+                            <div className="text-[10.5px] text-slate-400">
+                              来源: {item.source} · {item.date}
+                            </div>
+                          </div>
+                          {item.url && (
+                            <a
+                              href={item.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="shrink-0 p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-amber-300"
+                              title="查看原文报道"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                            </a>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Monthly Real Match Stats Strip */}
             {card.role === 'player' && card.playerStats ? (
@@ -292,7 +535,7 @@ export const CardDetailModal: React.FC<CardDetailModalProps> = ({
                     {
                       id: card.id,
                       label: card.nameZh || card.shortName,
-                      color: '#facc15',
+                      color: '#f59e0b',
                       attributes: card.attributes,
                     },
                   ]}
@@ -356,19 +599,19 @@ export const CardDetailModal: React.FC<CardDetailModalProps> = ({
                           r={isActive ? 5.5 : 4}
                           fill={
                             pt.rarity === 'potm'
-                              ? '#e879f9'
+                              ? '#d946ef'
                               : pt.rarity === 'totw'
-                              ? '#facc15'
-                              : '#38bdf8'
+                              ? '#f59e0b'
+                              : '#0284c7'
                           }
-                          stroke="#0c1322"
+                          stroke="var(--radar-dot-stroke, #0c1322)"
                           strokeWidth="1.5"
                         />
                         <text
                           x={x}
                           y={y - 10}
                           textAnchor="middle"
-                          className="fill-white font-fut text-[12px] font-bold"
+                          className="fill-slate-100 font-fut text-[12px] font-bold"
                         >
                           {pt.ovr}
                         </text>

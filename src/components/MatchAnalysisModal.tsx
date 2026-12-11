@@ -1,0 +1,1322 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  BarChart3,
+  CalendarClock,
+  Compass,
+  Flame,
+  GitCompare,
+  Shield,
+  Sparkles,
+  Star,
+  TrendingUp,
+  Users,
+  X,
+} from 'lucide-react';
+import {
+  ClubSummary,
+  FutCard,
+  LeagueHubData,
+  MatchItem,
+  SimOutcomeCode,
+} from '../types/football';
+import { buildBestLineupForClub } from '../utils/lineupBuilder';
+
+interface MatchAnalysisModalProps {
+  match: MatchItem | null;
+  allMatches: MatchItem[];
+  leagueHub?: LeagueHubData;
+  clubs: ClubSummary[];
+  cards: FutCard[];
+  isPinned: boolean;
+  selectedSimOutcomes: SimOutcomeCode[];
+  onClose: () => void;
+  onTogglePin: (matchId: string) => void;
+  onToggleSimOutcome: (matchId: string, code: SimOutcomeCode) => void;
+  onSelectCard: (card: FutCard) => void;
+  onJumpToClub: (clubId: string) => void;
+  onSendToPk: (cardsToCompare: FutCard[]) => void;
+}
+
+type ModalTab = 'lineup' | 'h2h' | 'odds' | 'events';
+
+function OddsTrendValue({ openVal, closeVal }: { openVal: number; closeVal: number }) {
+  const diff = Number((closeVal - openVal).toFixed(2));
+  if (diff > 0.01) {
+    return (
+      <span className="font-mono font-bold text-rose-400">
+        {closeVal.toFixed(2)} <span className="text-[10px]">↑</span>
+      </span>
+    );
+  }
+  if (diff < -0.01) {
+    return (
+      <span className="font-mono font-bold text-emerald-400">
+        {closeVal.toFixed(2)} <span className="text-[10px]">↓</span>
+      </span>
+    );
+  }
+  return <span className="font-mono font-bold text-slate-200">{closeVal.toFixed(2)}</span>;
+}
+
+export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
+  match,
+  allMatches,
+  leagueHub,
+  clubs,
+  cards,
+  isPinned,
+  selectedSimOutcomes,
+  onClose,
+  onTogglePin,
+  onToggleSimOutcome,
+  onSelectCard,
+  onJumpToClub,
+  onSendToPk,
+}) => {
+  const [activeTab, setActiveTab] = useState<ModalTab>('lineup');
+  const [sameVenueOnly, setSameVenueOnly] = useState<boolean>(false);
+
+  const cardById = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards]);
+  const homeClub = useMemo(
+    () => (match ? clubs.find((c) => c.id === match.homeClubId) || null : null),
+    [clubs, match]
+  );
+  const awayClub = useMemo(
+    () => (match ? clubs.find((c) => c.id === match.awayClubId) || null : null),
+    [clubs, match]
+  );
+
+  const homeSquad = useMemo(
+    () =>
+      match
+        ? cards.filter((c) => c.clubId === match.homeClubId && c.role === 'player')
+        : [],
+    [cards, match]
+  );
+  const awaySquad = useMemo(
+    () =>
+      match
+        ? cards.filter((c) => c.clubId === match.awayClubId && c.role === 'player')
+        : [],
+    [cards, match]
+  );
+
+  const homeCoach = useMemo(
+    () =>
+      match
+        ? cards.find((c) => c.clubId === match.homeClubId && c.role === 'coach') || null
+        : null,
+    [cards, match]
+  );
+  const awayCoach = useMemo(
+    () =>
+      match
+        ? cards.find((c) => c.clubId === match.awayClubId && c.role === 'coach') || null
+        : null,
+    [cards, match]
+  );
+
+  const homeLineup = useMemo(
+    () => buildBestLineupForClub(homeSquad, homeCoach?.formation || homeClub?.formation),
+    [homeSquad, homeCoach, homeClub]
+  );
+  const awayLineup = useMemo(
+    () => buildBestLineupForClub(awaySquad, awayCoach?.formation || awayClub?.formation),
+    [awaySquad, awayCoach, awayClub]
+  );
+
+  // H2H, Recent Form, and Upcoming Congestion Schedule
+  const h2hMatches = useMemo(() => {
+    if (!match) return [];
+    return allMatches
+      .filter(
+        (m) =>
+          m.id !== match.id &&
+          m.status === 'post' &&
+          ((m.homeClubId === match.homeClubId && m.awayClubId === match.awayClubId) ||
+            (m.homeClubId === match.awayClubId && m.awayClubId === match.homeClubId))
+      )
+      .sort((a, b) => b.kickoffUtc.localeCompare(a.kickoffUtc));
+  }, [allMatches, match]);
+
+  const getRecentMatchesForClub = (clubId: string, venueFilter: 'all' | 'home' | 'away') => {
+    if (!match) return [];
+    return allMatches
+      .filter((m) => {
+        if (m.status !== 'post' || m.id === match.id) return false;
+        if (m.kickoffUtc >= match.kickoffUtc && match.status === 'post') return false;
+        if (venueFilter === 'home') return m.homeClubId === clubId;
+        if (venueFilter === 'away') return m.awayClubId === clubId;
+        return m.homeClubId === clubId || m.awayClubId === clubId;
+      })
+      .sort((a, b) => b.kickoffUtc.localeCompare(a.kickoffUtc))
+      .slice(0, 6);
+  };
+
+  const getUpcomingForClub = (clubId: string) => {
+    if (!match) return [];
+    return allMatches
+      .filter(
+        (m) =>
+          m.id !== match.id &&
+          m.kickoffUtc > match.kickoffUtc &&
+          (m.homeClubId === clubId || m.awayClubId === clubId)
+      )
+      .sort((a, b) => a.kickoffUtc.localeCompare(b.kickoffUtc))
+      .slice(0, 3);
+  };
+
+  // Disciplinary / card risk players from leagueHub.seasonLeaders.discipline
+  const disciplineAlerts = useMemo(() => {
+    if (!match || !leagueHub) return [];
+    return leagueHub.seasonLeaders.discipline.filter(
+      (d) =>
+        (d.clubId === match.homeClubId || d.clubId === match.awayClubId) &&
+        (d.redCards > 0 || d.yellowCards >= 2)
+    );
+  }, [match, leagueHub]);
+
+  if (!match) return null;
+
+  const homeRecent = getRecentMatchesForClub(
+    match.homeClubId,
+    sameVenueOnly ? 'home' : 'all'
+  );
+  const awayRecent = getRecentMatchesForClub(
+    match.awayClubId,
+    sameVenueOnly ? 'away' : 'all'
+  );
+  const homeUpcoming = getUpcomingForClub(match.homeClubId);
+  const awayUpcoming = getUpcomingForClub(match.awayClubId);
+
+  const homeStandingsTotal = leagueHub?.standings.total.find((r) => r.clubId === match.homeClubId);
+  const homeStandingsVenue = leagueHub?.standings.home.find((r) => r.clubId === match.homeClubId);
+  const awayStandingsTotal = leagueHub?.standings.total.find((r) => r.clubId === match.awayClubId);
+  const awayStandingsVenue = leagueHub?.standings.away.find((r) => r.clubId === match.awayClubId);
+
+  const homeTopStar = homeLineup.starters[0]
+    ? [...homeLineup.starters].sort((a, b) => b.player.ovr - a.player.ovr)[0]?.player
+    : null;
+  const awayTopStar = awayLineup.starters[0]
+    ? [...awayLineup.starters].sort((a, b) => b.player.ovr - a.player.ovr)[0]?.player
+    : null;
+
+  const summarizeRecentForm = (clubId: string, list: MatchItem[]) => {
+    let w = 0;
+    let d = 0;
+    let l = 0;
+    let ahW = 0;
+    for (const rm of list) {
+      const isHome = rm.homeClubId === clubId;
+      const myScore = (isHome ? rm.homeScore : rm.awayScore) ?? 0;
+      const opScore = (isHome ? rm.awayScore : rm.homeScore) ?? 0;
+      if (myScore > opScore) w++;
+      else if (myScore === opScore) d++;
+      else l++;
+
+      const ah = rm.settlement?.asianResult;
+      if ((isHome && ah === 'win') || (!isHome && ah === 'loss')) ahW++;
+    }
+    const n = Math.max(1, list.length);
+    return {
+      w,
+      d,
+      l,
+      winPct: Math.round((w / n) * 100),
+      ahWinPct: Math.round((ahW / n) * 100),
+    };
+  };
+
+  const homeRecentSum = summarizeRecentForm(match.homeClubId, homeRecent);
+  const awayRecentSum = summarizeRecentForm(match.awayClubId, awayRecent);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-2 sm:p-4 overflow-y-auto"
+      onClick={onClose}
+    >
+      <div
+        className="relative w-full max-w-6xl max-h-[92vh] flex flex-col rounded-2xl bg-[#0a101d] border border-slate-700/80 shadow-2xl overflow-hidden my-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Match Header Scoreboard Banner */}
+        <div className="bg-gradient-to-r from-slate-950 via-[#10192e] to-slate-950 border-b border-slate-800 px-4 sm:px-6 py-4 shrink-0">
+          <div className="flex items-center justify-between text-xs text-slate-400 mb-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-2 py-0.5 rounded bg-amber-400/15 border border-amber-400/35 text-amber-300 font-bold">
+                {match.leagueName} · {match.roundLabel}
+              </span>
+              <span className="font-mono">{match.issueCode}</span>
+              <span>·</span>
+              <span className="font-mono">
+                {match.dateBj} {match.timeBj}
+              </span>
+              {match.venue && <span className="hidden md:inline text-slate-500">· {match.venue}</span>}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onTogglePin(match.id)}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-bold cursor-pointer transition-colors ${
+                  isPinned
+                    ? 'bg-amber-400/20 border-amber-400/50 text-amber-300'
+                    : 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white'
+                }`}
+              >
+                <Star className={`w-3.5 h-3.5 ${isPinned ? 'fill-amber-400 text-amber-400' : ''}`} />
+                {isPinned ? '已置顶' : '置顶比赛'}
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Center Scoreboard Duel */}
+          <div className="grid grid-cols-12 items-center gap-2">
+            {/* Home Team */}
+            <div className="col-span-5 flex items-center justify-end gap-3 text-right">
+              <div>
+                <div className="flex items-center justify-end gap-1.5">
+                  <span className="text-xs text-slate-400 font-mono">[{match.homeRank}]</span>
+                  <h2 className="text-base sm:text-xl font-extrabold text-white">
+                    {match.homeNameZh}
+                  </h2>
+                </div>
+                <div className="flex items-center justify-end gap-2 mt-1 text-[11px] text-slate-400">
+                  <span>均评 {homeClub?.avgSquadOvr ?? homeLineup.avgStarterOvr}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onJumpToClub(match.homeClubId);
+                      onClose();
+                    }}
+                    className="text-amber-400 hover:underline cursor-pointer"
+                  >
+                    战术板 →
+                  </button>
+                </div>
+              </div>
+              {match.homeLogo && (
+                <img
+                  src={match.homeLogo}
+                  alt={match.homeNameZh}
+                  className="w-11 h-11 sm:w-14 sm:h-14 object-contain shrink-0"
+                />
+              )}
+            </div>
+
+            {/* Score / Status / Quick AI */}
+            <div className="col-span-2 flex flex-col items-center justify-center text-center">
+              {match.status === 'pre' ? (
+                <>
+                  <span className="font-fut text-2xl sm:text-3xl font-bold text-amber-300">VS</span>
+                  <span className="mt-1 px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-[10px] font-bold text-slate-300">
+                    {match.odds.asian.closeLineZh}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <div className="font-fut text-2xl sm:text-3xl font-bold text-amber-300 tracking-wider">
+                    {match.homeScore} : {match.awayScore}
+                  </div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">
+                    {match.status === 'in' ? (
+                      <span className="text-emerald-400 font-bold animate-pulse">
+                        进行中 {match.statusLabel}
+                      </span>
+                    ) : (
+                      <span>半场 {match.htHomeScore}-{match.htAwayScore} · 完场</span>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+
+            {/* Away Team */}
+            <div className="col-span-5 flex items-center justify-start gap-3 text-left">
+              {match.awayLogo && (
+                <img
+                  src={match.awayLogo}
+                  alt={match.awayNameZh}
+                  className="w-11 h-11 sm:w-14 sm:h-14 object-contain shrink-0"
+                />
+              )}
+              <div>
+                <div className="flex items-center gap-1.5">
+                  <h2 className="text-base sm:text-xl font-extrabold text-white">
+                    {match.awayNameZh}
+                  </h2>
+                  <span className="text-xs text-slate-400 font-mono">[{match.awayRank}]</span>
+                </div>
+                <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-400">
+                  <span>均评 {awayClub?.avgSquadOvr ?? awayLineup.avgStarterOvr}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onJumpToClub(match.awayClubId);
+                      onClose();
+                    }}
+                    className="text-sky-400 hover:underline cursor-pointer"
+                  >
+                    战术板 →
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Sub-Navigation Tabs (对标 odds.500.com 多维分析导航) */}
+          <div className="flex flex-wrap items-center justify-between gap-2 mt-4 pt-3 border-t border-slate-800/80">
+            <div className="flex items-center gap-1.5 overflow-x-auto">
+              {[
+                { id: 'lineup', label: '11v11 阵容战术对位', icon: Compass },
+                { id: 'h2h', label: '积分交锋 & 近期盘路', icon: Users },
+                { id: 'odds', label: '欧亚大小指数 & AI波胆', icon: TrendingUp },
+                {
+                  id: 'events',
+                  label: `事件与技术统计${match.events.length ? ` (${match.events.length})` : ''}`,
+                  icon: Activity,
+                },
+              ].map((t) => {
+                const Icon = t.icon;
+                const active = activeTab === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setActiveTab(t.id as ModalTab)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer transition-all ${
+                      active
+                        ? 'bg-amber-400 text-slate-950 shadow'
+                        : 'bg-slate-900/90 text-slate-300 border border-slate-800 hover:text-white'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    {t.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Quick 3/1/0 Simulation Buttons inside Modal */}
+            <div className="flex items-center gap-1.5 text-xs">
+              <span className="text-[11px] text-slate-400 hidden sm:inline">模拟选号:</span>
+              {(['3', '1', '0'] as SimOutcomeCode[]).map((code, idx) => {
+                const isSel = selectedSimOutcomes.includes(code);
+                const lbl = code === '3' ? '主胜' : code === '1' ? '平' : '客胜';
+                return (
+                  <button
+                    key={code}
+                    type="button"
+                    onClick={() => onToggleSimOutcome(match.id, code)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-all ${
+                      isSel
+                        ? 'bg-amber-400 text-slate-950 border-amber-300'
+                        : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-amber-400/60'
+                    }`}
+                  >
+                    {lbl}({code}) {match.odds.euro.close[idx].toFixed(2)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Scrollable Modal Body */}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
+          {/* AI Tactical Summary Strip */}
+          <div className="rounded-xl bg-gradient-to-r from-amber-500/10 via-slate-900 to-sky-500/10 border border-amber-400/25 p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <Sparkles className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <div className="text-xs text-slate-200 leading-relaxed">
+                <strong className="text-amber-300 mr-1.5">AI 赛前战术锦囊:</strong>
+                {match.prediction.insight}
+              </div>
+            </div>
+            {homeTopStar && awayTopStar && (
+              <button
+                type="button"
+                onClick={() => {
+                  onSendToPk([homeTopStar, awayTopStar]);
+                  onClose();
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-amber-400/40 text-amber-300 text-xs font-bold shrink-0 cursor-pointer"
+              >
+                <GitCompare className="w-3.5 h-3.5" />
+                头牌球星一键 PK ({homeTopStar.nameZh || homeTopStar.shortName} vs{' '}
+                {awayTopStar.nameZh || awayTopStar.shortName})
+              </button>
+            )}
+          </div>
+
+          {/* TAB 1: 11v11 Lineup & Tactical Comparison */}
+          {activeTab === 'lineup' && (
+            <div className="space-y-5">
+              {/* 4-Line Strength Comparison Bars */}
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                {[
+                  {
+                    label: '首发均评 OVR',
+                    h: homeLineup.avgStarterOvr,
+                    a: awayLineup.avgStarterOvr,
+                  },
+                  {
+                    label: '锋线终结 ATT',
+                    h: homeClub?.attRating ?? 78,
+                    a: awayClub?.attRating ?? 78,
+                  },
+                  {
+                    label: '中场控制 MID',
+                    h: homeClub?.midRating ?? 78,
+                    a: awayClub?.midRating ?? 78,
+                  },
+                  {
+                    label: '后防稳固 DEF',
+                    h: homeClub?.defRating ?? 78,
+                    a: awayClub?.defRating ?? 78,
+                  },
+                ].map((metric) => {
+                  const hLead = metric.h >= metric.a;
+                  return (
+                    <div
+                      key={metric.label}
+                      className="rounded-xl bg-slate-900/90 border border-slate-800 p-3 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between text-xs">
+                        <span
+                          className={`font-fut text-base font-bold ${
+                            hLead ? 'text-amber-300' : 'text-slate-400'
+                          }`}
+                        >
+                          {metric.h}
+                        </span>
+                        <span className="text-[11px] font-bold text-slate-400">{metric.label}</span>
+                        <span
+                          className={`font-fut text-base font-bold ${
+                            !hLead ? 'text-sky-300' : 'text-slate-400'
+                          }`}
+                        >
+                          {metric.a}
+                        </span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden flex gap-0.5">
+                        <div
+                          style={{ width: `${(metric.h / (metric.h + metric.a)) * 100}%` }}
+                          className="bg-amber-400 rounded-l-full"
+                        />
+                        <div
+                          style={{ width: `${(metric.a / (metric.h + metric.a)) * 100}%` }}
+                          className="bg-sky-400 rounded-r-full"
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Twin Green Pitches (11v11 Projected Starting Lineups) */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                {[
+                  {
+                    sideTitle: `${match.homeNameZh} 预计首发`,
+                    accent: 'amber',
+                    coach: homeCoach,
+                    lineup: homeLineup,
+                  },
+                  {
+                    sideTitle: `${match.awayNameZh} 预计首发`,
+                    accent: 'sky',
+                    coach: awayCoach,
+                    lineup: awayLineup,
+                  },
+                ].map((side) => (
+                  <div
+                    key={side.sideTitle}
+                    className="rounded-2xl bg-slate-900/85 border border-slate-800 p-4 space-y-3"
+                  >
+                    {/* Coach & Formation Header */}
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h4 className="text-sm font-extrabold text-white">{side.sideTitle}</h4>
+                        <p className="text-[11px] text-slate-400">
+                          主帅:{' '}
+                          {side.coach ? (
+                            <button
+                              type="button"
+                              onClick={() => onSelectCard(side.coach!)}
+                              className="text-amber-300 hover:underline font-semibold cursor-pointer"
+                            >
+                              {side.coach.nameZh || side.coach.name} (OVR {side.coach.ovr})
+                            </button>
+                          ) : (
+                            '教练组'
+                          )}{' '}
+                          · {side.coach?.tacticalStyle || '均衡攻防'}
+                        </p>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-xs font-fut font-bold">
+                        {side.lineup.formation}
+                      </span>
+                    </div>
+
+                    {/* Visual Pitch */}
+                    <div className="theme-preserve-dark relative w-full h-[360px] rounded-xl bg-gradient-to-b from-emerald-950/90 via-emerald-900/65 to-emerald-950/90 border border-emerald-500/30 overflow-hidden select-none">
+                      {/* Pitch Lines */}
+                      <div className="absolute inset-3 border border-emerald-400/20 rounded-lg pointer-events-none" />
+                      <div className="absolute left-3 right-3 top-1/2 border-t border-emerald-400/20 pointer-events-none" />
+                      <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-20 h-20 rounded-full border border-emerald-400/20 pointer-events-none" />
+
+                      {side.lineup.starters.map(({ slot, player }) => (
+                        <button
+                          key={`${slot.role}_${player.id}`}
+                          type="button"
+                          onClick={() => onSelectCard(player)}
+                          style={{ left: `${slot.x}%`, top: `${slot.y}%` }}
+                          className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center group cursor-pointer"
+                          title={`点击查看 ${player.nameZh || player.name} 月度动态角色卡`}
+                        >
+                          <div
+                            className={`w-9 h-9 rounded-xl flex flex-col items-center justify-center border shadow-lg transition-transform group-hover:scale-110 ${
+                              player.rarity === 'potm'
+                                ? 'bg-fuchsia-950/95 border-fuchsia-400 text-fuchsia-200'
+                                : player.rarity === 'totw'
+                                ? 'bg-slate-950 border-amber-400 text-amber-300'
+                                : 'bg-slate-900/95 border-slate-500 text-white'
+                            }`}
+                          >
+                            <span className="font-fut text-sm font-bold leading-none">
+                              {player.ovr}
+                            </span>
+                            <span className="text-[8px] text-slate-300 leading-none mt-0.5">
+                              {slot.role}
+                            </span>
+                          </div>
+                          <span className="mt-0.5 px-1.5 py-0.2 rounded bg-slate-950/90 text-[10px] font-bold text-slate-100 max-w-[78px] truncate border border-slate-800">
+                            {player.nameZh || player.shortName}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* Key Bench Players */}
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <span className="text-slate-500 font-semibold">主要替补:</span>
+                      {side.lineup.bench.slice(0, 5).map((bp) => (
+                        <button
+                          key={bp.id}
+                          type="button"
+                          onClick={() => onSelectCard(bp)}
+                          className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 hover:border-amber-400/50 text-slate-300 cursor-pointer"
+                        >
+                          {bp.nameZh || bp.shortName}{' '}
+                          <strong className="text-amber-300 font-fut">{bp.ovr}</strong>
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* Real Injuries & Suspensions (伤停阵容 - 对标 odds.500.com) */}
+                    <div className="pt-2 border-t border-slate-800/70 space-y-1">
+                      <span className="text-[11px] font-bold text-rose-300">
+                        伤停与禁赛缺阵 ({side.lineup.unavailable.length}人):
+                      </span>
+                      {side.lineup.unavailable.length === 0 ? (
+                        <div className="text-[11px] text-emerald-400/90">全员齐整，无主力伤停缺席</div>
+                      ) : (
+                        <div className="flex flex-wrap gap-1.5">
+                          {side.lineup.unavailable.slice(0, 8).map((up) => (
+                            <button
+                              key={up.id}
+                              type="button"
+                              onClick={() => onSelectCard(up)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-950/40 border border-rose-500/35 hover:border-rose-400 text-[11px] text-rose-200 cursor-pointer"
+                            >
+                              <span className="font-bold">{up.nameZh || up.shortName}</span>
+                              <span className="font-fut text-amber-300">{up.ovr}</span>
+                              <span className="text-[10px] text-rose-300/90">
+                                ({up.weeklyIntel?.isSuspended
+                                  ? '停赛'
+                                  : up.weeklyIntel?.injuryType || '伤缺'})
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Disciplinary & Suspension Risk Box */}
+              <div className="rounded-xl bg-slate-900/80 border border-slate-800 p-4">
+                <h4 className="flex items-center gap-1.5 text-xs font-extrabold text-amber-300 mb-2.5">
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
+                  本季红黄牌纪律与停赛风险观察
+                </h4>
+                {disciplineAlerts.length === 0 ? (
+                  <p className="text-xs text-slate-400">
+                    两队主力阵容近期纪律良好，暂无高频红黄牌累计停赛高危球员。
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {disciplineAlerts.map((d, idx) => {
+                      const cObj = d.cardId ? cardById.get(d.cardId) : null;
+                      return (
+                        <button
+                          key={`${d.clubId}_${d.name}_${idx}`}
+                          type="button"
+                          onClick={() => cObj && onSelectCard(cObj)}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 hover:border-amber-400/50 text-xs cursor-pointer"
+                        >
+                          <span className="text-slate-400">[{d.clubNameZh}]</span>
+                          <span className="font-bold text-white">{d.name}</span>
+                          {d.redCards > 0 && (
+                            <span className="px-1 rounded bg-rose-600 text-[10px] font-bold text-white">
+                              红{d.redCards}
+                            </span>
+                          )}
+                          {d.yellowCards > 0 && (
+                            <span className="px-1 rounded bg-amber-400 text-[10px] font-bold text-slate-950">
+                              黄{d.yellowCards}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 2: Standings Split, H2H, Recent Form with Handicap/OU, and Schedule Congestion */}
+          {activeTab === 'h2h' && (
+            <div className="space-y-6">
+              {/* Pre-Match Total / Venue Standings Split (对标 odds.500.com 赛前联赛积分排名) */}
+              <div className="rounded-xl bg-slate-900/85 border border-slate-800 p-4 space-y-3">
+                <h4 className="text-xs font-extrabold text-white">
+                  赛前联赛积分与主客场表现对比
+                </h4>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs text-center">
+                    <thead>
+                      <tr className="text-[11px] text-slate-400 border-b border-slate-800">
+                        <th className="py-2 text-left">球队 / 维度</th>
+                        <th className="py-2">排名</th>
+                        <th className="py-2">已赛</th>
+                        <th className="py-2">胜 / 平 / 负</th>
+                        <th className="py-2">进 / 失 / 净</th>
+                        <th className="py-2">积分</th>
+                        <th className="py-2">胜率</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/60">
+                      {[
+                        { label: `${match.homeNameZh} (总成绩)`, row: homeStandingsTotal, tone: 'text-amber-300' },
+                        { label: `${match.homeNameZh} (主场战绩)`, row: homeStandingsVenue, tone: 'text-amber-200/80' },
+                        { label: `${match.awayNameZh} (总成绩)`, row: awayStandingsTotal, tone: 'text-sky-300' },
+                        { label: `${match.awayNameZh} (客场战绩)`, row: awayStandingsVenue, tone: 'text-sky-200/80' },
+                      ].map((item) =>
+                        item.row ? (
+                          <tr key={item.label}>
+                            <td className={`py-2 text-left font-bold ${item.tone}`}>{item.label}</td>
+                            <td className="py-2 font-fut font-bold text-white">#{item.row.rank}</td>
+                            <td className="py-2 font-mono">{item.row.played}</td>
+                            <td className="py-2 font-mono">
+                              {item.row.wins} / {item.row.draws} / {item.row.losses}
+                            </td>
+                            <td className="py-2 font-mono">
+                              {item.row.gf} / {item.row.ga} /{' '}
+                              {item.row.gd >= 0 ? `+${item.row.gd}` : item.row.gd}
+                            </td>
+                            <td className="py-2 font-fut font-bold text-amber-300">
+                              {item.row.points}
+                            </td>
+                            <td className="py-2 font-mono">{item.row.winPct}%</td>
+                          </tr>
+                        ) : null
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Head-to-Head History */}
+              <div className="rounded-xl bg-slate-900/85 border border-slate-800 p-4 space-y-2.5">
+                <h4 className="text-xs font-extrabold text-white">
+                  本季交战记录 ({h2hMatches.length} 场)
+                </h4>
+                {h2hMatches.length === 0 ? (
+                  <p className="text-xs text-slate-400">
+                    本场为两队本赛季联赛首回合较量，请重点参考下方两队近期主客场盘路走势。
+                  </p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {h2hMatches.map((hm) => (
+                      <div
+                        key={hm.id}
+                        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-xs"
+                      >
+                        <span className="font-mono text-slate-400">{hm.dateBj}</span>
+                        <span className="font-bold text-white">
+                          {hm.homeNameZh}{' '}
+                          <strong className="text-amber-300 font-fut mx-1">
+                            {hm.homeScore} - {hm.awayScore}
+                          </strong>{' '}
+                          {hm.awayNameZh}
+                        </span>
+                        <span className="text-[11px] text-slate-400">
+                          盘口: {hm.odds.asian.closeLineZh} · 半全场: {hm.settlement?.htFt || '-'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Recent Form & Asian Handicap / O-U Road */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-extrabold text-white">
+                    近期战绩与盘路走势（含让球赢输盘 & 大小球）
+                  </h4>
+                  <label className="inline-flex items-center gap-1.5 text-xs text-amber-300 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={sameVenueOnly}
+                      onChange={(e) => setSameVenueOnly(e.target.checked)}
+                      className="accent-amber-400"
+                    />
+                    仅看主队主场 / 客队客场 (同主客)
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {[
+                    {
+                      clubId: match.homeClubId,
+                      title: `${match.homeNameZh} 近期战绩`,
+                      sum: homeRecentSum,
+                      list: homeRecent,
+                    },
+                    {
+                      clubId: match.awayClubId,
+                      title: `${match.awayNameZh} 近期战绩`,
+                      sum: awayRecentSum,
+                      list: awayRecent,
+                    },
+                  ].map((block) => (
+                    <div
+                      key={block.clubId}
+                      className="rounded-xl bg-slate-900/85 border border-slate-800 p-3.5 space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-extrabold text-white">{block.title}</span>
+                        <span className="text-[11px] text-slate-300">
+                          {block.sum.w}胜{block.sum.d}平{block.sum.l}负 · 胜率{' '}
+                          <strong className="text-amber-300">{block.sum.winPct}%</strong> · 赢盘率{' '}
+                          <strong className="text-emerald-400">{block.sum.ahWinPct}%</strong>
+                        </span>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        {block.list.map((rm) => {
+                          const isHome = rm.homeClubId === block.clubId;
+                          const myScore = (isHome ? rm.homeScore : rm.awayScore) ?? 0;
+                          const opScore = (isHome ? rm.awayScore : rm.homeScore) ?? 0;
+                          const oppName = isHome ? rm.awayNameZh : rm.homeNameZh;
+                          const wdl = myScore > opScore ? '胜' : myScore === opScore ? '平' : '负';
+                          const ahRaw = rm.settlement?.asianResult;
+                          const myAh =
+                            ahRaw === 'push'
+                              ? '走'
+                              : (isHome && ahRaw === 'win') || (!isHome && ahRaw === 'loss')
+                              ? '赢'
+                              : '输';
+                          const ouZh =
+                            rm.settlement?.ouResult === 'over'
+                              ? '大'
+                              : rm.settlement?.ouResult === 'under'
+                              ? '小'
+                              : '走';
+
+                          return (
+                            <div
+                              key={rm.id}
+                              className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-950/85 border border-slate-800/80 text-[11px]"
+                            >
+                              <span className="font-mono text-slate-500">{rm.dateBj.slice(5)}</span>
+                              <span className="text-slate-300 truncate flex-1">
+                                {isHome ? '主' : '客'} vs <strong className="text-white">{oppName}</strong>
+                              </span>
+                              <span className="font-fut text-sm font-bold text-amber-300">
+                                {rm.homeScore}-{rm.awayScore}
+                              </span>
+                              <span className="text-[10px] text-slate-400 w-14 text-center truncate">
+                                {rm.odds.asian.closeLineZh}
+                              </span>
+                              <div className="flex items-center gap-1">
+                                <span
+                                  className={`px-1.5 py-0.2 rounded font-bold text-[10px] ${
+                                    wdl === '胜'
+                                      ? 'bg-emerald-500/20 text-emerald-300'
+                                      : wdl === '平'
+                                      ? 'bg-slate-800 text-slate-300'
+                                      : 'bg-rose-500/20 text-rose-300'
+                                  }`}
+                                >
+                                  {wdl}
+                                </span>
+                                <span
+                                  className={`px-1.5 py-0.2 rounded font-bold text-[10px] ${
+                                    myAh === '赢'
+                                      ? 'bg-rose-500/20 text-rose-300'
+                                      : myAh === '输'
+                                      ? 'bg-emerald-500/20 text-emerald-300'
+                                      : 'bg-slate-800 text-slate-400'
+                                  }`}
+                                >
+                                  盘:{myAh}
+                                </span>
+                                <span className="px-1 py-0.2 rounded bg-slate-900 border border-slate-700 text-[10px] text-sky-300">
+                                  {ouZh}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Fixture Congestion & Rest Days (对标 odds.500.com 未来赛事相隔天数) */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {[
+                  {
+                    title: `${match.homeNameZh} 赛程体能与后续赛程`,
+                    rest: match.scheduleContext.homeRestDays,
+                    upcoming: homeUpcoming,
+                    clubId: match.homeClubId,
+                  },
+                  {
+                    title: `${match.awayNameZh} 赛程体能与后续赛程`,
+                    rest: match.scheduleContext.awayRestDays,
+                    upcoming: awayUpcoming,
+                    clubId: match.awayClubId,
+                  },
+                ].map((cg) => (
+                  <div
+                    key={cg.title}
+                    className="rounded-xl bg-slate-900/85 border border-slate-800 p-3.5 space-y-2"
+                  >
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="inline-flex items-center gap-1.5 font-extrabold text-white">
+                        <CalendarClock className="w-3.5 h-3.5 text-sky-400" />
+                        {cg.title}
+                      </span>
+                      {cg.rest !== null && (
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                            cg.rest <= 3
+                              ? 'bg-rose-500/20 text-rose-300'
+                              : 'bg-emerald-500/15 text-emerald-300'
+                          }`}
+                        >
+                          距上战休整 {cg.rest} 天{cg.rest <= 3 ? ' (密集预警)' : ''}
+                        </span>
+                      )}
+                    </div>
+                    {cg.upcoming.length === 0 ? (
+                      <p className="text-[11px] text-slate-500">本阶段后续暂无近期密集联赛排期。</p>
+                    ) : (
+                      <div className="space-y-1">
+                        {cg.upcoming.map((um) => {
+                          const gapDays = Math.max(
+                            1,
+                            Math.round(
+                              (new Date(um.kickoffUtc).getTime() -
+                                new Date(match.kickoffUtc).getTime()) /
+                                86400000
+                            )
+                          );
+                          const isHome = um.homeClubId === cg.clubId;
+                          const opp = isHome ? um.awayNameZh : um.homeNameZh;
+                          return (
+                            <div
+                              key={um.id}
+                              className="flex items-center justify-between text-[11px] px-2.5 py-1 rounded bg-slate-950 border border-slate-800/80"
+                            >
+                              <span className="font-mono text-slate-400">{um.dateBj}</span>
+                              <span className="text-slate-200">
+                                {isHome ? '主场' : '客场'} vs <strong>{opp}</strong>
+                              </span>
+                              <span
+                                className={`font-bold ${
+                                  gapDays <= 4 ? 'text-amber-300' : 'text-slate-400'
+                                }`}
+                              >
+                                相隔 {gapDays} 天
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 3: Euro / Asian / O-U Opening vs Closing Odds & AI Exact Score Matrix */}
+          {activeTab === 'odds' && (
+            <div className="space-y-5">
+              {/* Opening vs Closing Odds Comparison Grid */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {/* Euro 1X2 */}
+                <div className="rounded-xl bg-slate-900/90 border border-slate-800 p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-xs font-extrabold text-amber-300">欧洲胜平负指数 (1X2)</h4>
+                    <span className="text-[10px] text-slate-400">
+                      返还率 {match.odds.euro.returnRate}%
+                    </span>
+                  </div>
+                  <table className="w-full text-xs text-center">
+                    <thead>
+                      <tr className="text-[10px] text-slate-500 border-b border-slate-800">
+                        <th className="py-1 text-left">阶段</th>
+                        <th className="py-1">主胜(3)</th>
+                        <th className="py-1">平局(1)</th>
+                        <th className="py-1">客胜(0)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/60">
+                      <tr>
+                        <td className="py-2 text-left text-slate-400">初盘</td>
+                        <td className="py-2 font-mono">{match.odds.euro.open[0].toFixed(2)}</td>
+                        <td className="py-2 font-mono">{match.odds.euro.open[1].toFixed(2)}</td>
+                        <td className="py-2 font-mono">{match.odds.euro.open[2].toFixed(2)}</td>
+                      </tr>
+                      <tr>
+                        <td className="py-2 text-left text-white font-bold">即盘</td>
+                        <td className="py-2">
+                          <OddsTrendValue
+                            openVal={match.odds.euro.open[0]}
+                            closeVal={match.odds.euro.close[0]}
+                          />
+                        </td>
+                        <td className="py-2">
+                          <OddsTrendValue
+                            openVal={match.odds.euro.open[1]}
+                            closeVal={match.odds.euro.close[1]}
+                          />
+                        </td>
+                        <td className="py-2">
+                          <OddsTrendValue
+                            openVal={match.odds.euro.open[2]}
+                            closeVal={match.odds.euro.close[2]}
+                          />
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="py-2 text-left text-slate-400">市场概率</td>
+                        <td className="py-2 font-mono text-slate-300">
+                          {match.odds.euro.impliedProb[0]}%
+                        </td>
+                        <td className="py-2 font-mono text-slate-300">
+                          {match.odds.euro.impliedProb[1]}%
+                        </td>
+                        <td className="py-2 font-mono text-slate-300">
+                          {match.odds.euro.impliedProb[2]}%
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="py-2 text-left text-amber-300 font-bold">AI 模型</td>
+                        <td className="py-2 font-mono font-bold text-amber-300">
+                          {match.prediction.homeWinProb}%
+                        </td>
+                        <td className="py-2 font-mono font-bold text-slate-200">
+                          {match.prediction.drawProb}%
+                        </td>
+                        <td className="py-2 font-mono font-bold text-sky-300">
+                          {match.prediction.awayWinProb}%
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Asian Handicap */}
+                <div className="rounded-xl bg-slate-900/90 border border-slate-800 p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-xs font-extrabold text-emerald-300">亚洲让球盘口对比</h4>
+                    <span className="text-[10px] text-slate-400">{match.odds.provider}</span>
+                  </div>
+                  <table className="w-full text-xs text-center">
+                    <thead>
+                      <tr className="text-[10px] text-slate-500 border-b border-slate-800">
+                        <th className="py-1 text-left">阶段</th>
+                        <th className="py-1">主队贴水</th>
+                        <th className="py-1">盘口</th>
+                        <th className="py-1">客队贴水</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/60">
+                      <tr>
+                        <td className="py-2.5 text-left text-slate-400">初盘</td>
+                        <td className="py-2.5 font-mono">{match.odds.asian.openOdds[0].toFixed(2)}</td>
+                        <td className="py-2.5 font-semibold text-slate-300">
+                          {match.odds.asian.openLineZh}
+                        </td>
+                        <td className="py-2.5 font-mono">{match.odds.asian.openOdds[1].toFixed(2)}</td>
+                      </tr>
+                      <tr>
+                        <td className="py-2.5 text-left text-white font-bold">即盘</td>
+                        <td className="py-2.5">
+                          <OddsTrendValue
+                            openVal={match.odds.asian.openOdds[0]}
+                            closeVal={match.odds.asian.closeOdds[0]}
+                          />
+                        </td>
+                        <td className="py-2.5 font-bold text-amber-300">
+                          {match.odds.asian.closeLineZh}
+                        </td>
+                        <td className="py-2.5">
+                          <OddsTrendValue
+                            openVal={match.odds.asian.openOdds[1]}
+                            closeVal={match.odds.asian.closeOdds[1]}
+                          />
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                  <p className="text-[11px] text-slate-400 pt-1">
+                    泊松预期净胜球差:{' '}
+                    <strong className="text-white">
+                      {(match.prediction.homeXg - match.prediction.awayXg >= 0 ? '+' : '') +
+                        (match.prediction.homeXg - match.prediction.awayXg).toFixed(2)}
+                    </strong>{' '}
+                    球
+                  </p>
+                </div>
+
+                {/* Over / Under */}
+                <div className="rounded-xl bg-slate-900/90 border border-slate-800 p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-xs font-extrabold text-sky-300">大小球指数 & 进球预期</h4>
+                    <span className="text-[10px] text-slate-400">
+                      总预期 {(match.prediction.homeXg + match.prediction.awayXg).toFixed(2)} 球
+                    </span>
+                  </div>
+                  <table className="w-full text-xs text-center">
+                    <thead>
+                      <tr className="text-[10px] text-slate-500 border-b border-slate-800">
+                        <th className="py-1 text-left">阶段</th>
+                        <th className="py-1">大球贴水</th>
+                        <th className="py-1">盘口</th>
+                        <th className="py-1">小球贴水</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/60">
+                      <tr>
+                        <td className="py-2.5 text-left text-slate-400">初盘</td>
+                        <td className="py-2.5 font-mono">
+                          {match.odds.overUnder.openOdds[0].toFixed(2)}
+                        </td>
+                        <td className="py-2.5 text-slate-300">{match.odds.overUnder.lineZh}</td>
+                        <td className="py-2.5 font-mono">
+                          {match.odds.overUnder.openOdds[1].toFixed(2)}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="py-2.5 text-left text-white font-bold">即盘</td>
+                        <td className="py-2.5">
+                          <OddsTrendValue
+                            openVal={match.odds.overUnder.openOdds[0]}
+                            closeVal={match.odds.overUnder.closeOdds[0]}
+                          />
+                        </td>
+                        <td className="py-2.5 font-bold text-sky-300">
+                          {match.odds.overUnder.lineZh}
+                        </td>
+                        <td className="py-2.5">
+                          <OddsTrendValue
+                            openVal={match.odds.overUnder.openOdds[1]}
+                            closeVal={match.odds.overUnder.closeOdds[1]}
+                          />
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                  <div className="flex items-center justify-between text-[11px] text-slate-300 pt-1">
+                    <span>
+                      大于2.5球概率: <strong className="text-amber-300">{match.prediction.over25Prob}%</strong>
+                    </span>
+                    <span>
+                      双方进球(BTTS): <strong className="text-emerald-300">{match.prediction.bttsProb}%</strong>
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Exact Scoreline (波胆) Top 6 Matrix */}
+              <div className="rounded-xl bg-slate-900/90 border border-slate-800 p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="flex items-center gap-1.5 text-xs font-extrabold text-white">
+                    <BarChart3 className="w-3.5 h-3.5 text-amber-400" />
+                    Dixon-Coles 泊松模型波胆比分概率 Top 6（主队预期 {match.prediction.homeXg} :{' '}
+                    {match.prediction.awayXg} 客队预期）
+                  </h4>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
+                  {match.prediction.topScores.map((sc, i) => (
+                    <div
+                      key={sc.score}
+                      className={`rounded-xl p-3 text-center border ${
+                        i === 0
+                          ? 'bg-amber-400/15 border-amber-400/50'
+                          : 'bg-slate-950 border-slate-800'
+                      }`}
+                    >
+                      <div className="text-[10px] text-slate-400 mb-0.5">
+                        #{i + 1}{' '}
+                        {sc.home > sc.away ? '主胜波胆' : sc.home === sc.away ? '平局波胆' : '客胜波胆'}
+                      </div>
+                      <div className="font-fut text-xl font-bold text-white">{sc.score}</div>
+                      <div className="text-xs font-extrabold text-amber-300 mt-0.5">{sc.prob}%</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 4: Match Timeline Events & Technical Statistics */}
+          {activeTab === 'events' && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              {/* Key Events Timeline */}
+              <div className="rounded-xl bg-slate-900/90 border border-slate-800 p-4 space-y-3">
+                <h4 className="text-xs font-extrabold text-white">关键事件时间轴（点击球员可查看角色卡）</h4>
+                {match.events.length === 0 ? (
+                  <p className="text-xs text-slate-400 py-6 text-center">
+                    {match.status === 'pre'
+                      ? '比赛尚未开球，开赛后此处将记录进球、助攻与红黄牌关键节点。'
+                      : '本场暂无已记录的进球或红黄牌明细。'}
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {match.events.map((ev, idx) => {
+                      const pCard = ev.playerId ? cardById.get(ev.playerId) : null;
+                      const aCard = ev.assistId ? cardById.get(ev.assistId) : null;
+                      const badge =
+                        ev.type === 'goal'
+                          ? '⚽ 进球'
+                          : ev.type === 'penalty'
+                          ? '⚽ 点球'
+                          : ev.type === 'own_goal'
+                          ? '⚽ 乌龙'
+                          : ev.type === 'red'
+                          ? '🟥 红牌'
+                          : '🟨 黄牌';
+                      return (
+                        <div
+                          key={`${ev.minute}_${idx}`}
+                          className={`flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-xs ${
+                            ev.side === 'home' ? 'border-l-2 border-l-amber-400' : 'border-r-2 border-r-sky-400'
+                          }`}
+                        >
+                          <span className="font-mono font-bold text-amber-300 w-12">{ev.minute}</span>
+                          <span className="text-[11px] text-slate-400">
+                            {ev.side === 'home' ? match.homeNameZh : match.awayNameZh}
+                          </span>
+                          <div className="flex-1 text-right">
+                            <span className="mr-1.5">{badge}</span>
+                            {pCard ? (
+                              <button
+                                type="button"
+                                onClick={() => onSelectCard(pCard)}
+                                className="font-bold text-white hover:text-amber-300 underline cursor-pointer"
+                              >
+                                {ev.playerName}
+                              </button>
+                            ) : (
+                              <span className="font-bold text-white">{ev.playerName}</span>
+                            )}
+                            {ev.assistName && (
+                              <span className="text-[11px] text-slate-400 ml-1.5">
+                                (助攻:{' '}
+                                {aCard ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => onSelectCard(aCard)}
+                                    className="hover:text-amber-300 underline cursor-pointer"
+                                  >
+                                    {ev.assistName}
+                                  </button>
+                                ) : (
+                                  ev.assistName
+                                )}
+                                )
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Technical Stats Symmetrical Comparison */}
+              <div className="rounded-xl bg-slate-900/90 border border-slate-800 p-4 space-y-4">
+                <h4 className="text-xs font-extrabold text-white">全场技术统计对比</h4>
+                {!match.stats ? (
+                  <p className="text-xs text-slate-400 py-6 text-center">
+                    比赛开赛/完场后展示双方控球率、射门、射正、角球与犯规数据对比。
+                  </p>
+                ) : (
+                  <div className="space-y-3.5">
+                    {[
+                      { label: '控球率 (%)', vals: match.stats.possession },
+                      { label: '射门次数', vals: match.stats.shots },
+                      { label: '射正球门', vals: match.stats.shotsOnTarget },
+                      { label: '角球次数', vals: match.stats.corners },
+                      { label: '犯规次数', vals: match.stats.fouls },
+                    ].map((st) => {
+                      const [hv, av] = st.vals;
+                      const sum = Math.max(1, hv + av);
+                      const hPct = Math.round((hv / sum) * 100);
+                      return (
+                        <div key={st.label} className="space-y-1">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-fut text-sm font-bold text-amber-300">{hv}</span>
+                            <span className="text-slate-400 font-semibold">{st.label}</span>
+                            <span className="font-fut text-sm font-bold text-sky-300">{av}</span>
+                          </div>
+                          <div className="h-2 rounded-full bg-slate-800 overflow-hidden flex gap-0.5">
+                            <div style={{ width: `${hPct}%` }} className="bg-amber-400" />
+                            <div style={{ width: `${100 - hPct}%` }} className="bg-sky-400" />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

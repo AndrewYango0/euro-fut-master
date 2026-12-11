@@ -15,7 +15,7 @@ interface ComparePkViewProps {
   onSelectCard: (card: FutCard) => void;
 }
 
-const SERIES_COLORS = ['#facc15', '#38bdf8', '#f472b6'];
+const SERIES_COLORS = ['#f59e0b', '#0284c7', '#db2777'];
 
 export const ComparePkView: React.FC<ComparePkViewProps> = ({
   allCards,

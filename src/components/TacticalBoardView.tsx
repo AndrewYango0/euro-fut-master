@@ -1,6 +1,20 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Compass, Search, Shield, Sparkles, Users } from 'lucide-react';
-import { ClubSummary, FutCard, LeagueId, LeagueSummary } from '../types/football';
+import {
+  AlertTriangle,
+  Ban,
+  CheckCircle2,
+  Compass,
+  ExternalLink,
+  Heart,
+  HeartPulse,
+  MessageSquareWarning,
+  Radio,
+  Search,
+  Shield,
+  Sparkles,
+  Users,
+} from 'lucide-react';
+import { ClubSummary, FutCard, LeagueId, LeagueSummary, MatchItem } from '../types/football';
 import { FutCardView } from './FutCardView';
 
 interface TacticalBoardViewProps {
@@ -11,6 +25,10 @@ interface TacticalBoardViewProps {
   onSelectCard: (card: FutCard) => void;
   onCompareToggle: (card: FutCard, e: React.MouseEvent) => void;
   comparedIds: Set<string>;
+  favoriteClubIds?: Set<string>;
+  onToggleFavoriteClub?: (clubId: string) => void;
+  matches?: MatchItem[];
+  onSelectMatch?: (match: MatchItem) => void;
 }
 
 interface PitchSlot {
@@ -162,6 +180,10 @@ export const TacticalBoardView: React.FC<TacticalBoardViewProps> = ({
   onSelectCard,
   onCompareToggle,
   comparedIds,
+  favoriteClubIds,
+  onToggleFavoriteClub,
+  matches,
+  onSelectMatch,
 }) => {
   const defaultClub = useMemo(() => {
     if (initialClubId) {
@@ -177,6 +199,7 @@ export const TacticalBoardView: React.FC<TacticalBoardViewProps> = ({
   const [selectedClubId, setSelectedClubId] = useState<string>(defaultClub?.id || '');
   const [clubSearch, setClubSearch] = useState('');
   const [overrideFormation, setOverrideFormation] = useState<string | null>(null);
+  const [excludeUnavailable, setExcludeUnavailable] = useState<boolean>(true);
 
   useEffect(() => {
     if (initialClubId) {
@@ -227,8 +250,17 @@ export const TacticalBoardView: React.FC<TacticalBoardViewProps> = ({
       ? clubCoach.formation
       : '4-2-3-1');
 
-  const { starters, bench } = useMemo(() => {
+  const { starters, bench, unavailableList } = useMemo(() => {
     const slots = FORMATIONS[activeFormation] || FORMATIONS['4-2-3-1'];
+    const isHardOut = (p: FutCard) =>
+      p.weeklyIntel?.availability === 'injured' || Boolean(p.weeklyIntel?.isSuspended);
+
+    const eligiblePool = excludeUnavailable
+      ? clubPlayers.filter((p) => !isHardOut(p))
+      : clubPlayers;
+    // Fallback to full squad for GK if all GKs are injured
+    const hasEligibleGk = eligiblePool.some((p) => p.isGK);
+
     const used = new Set<string>();
     const assigned: { slot: PitchSlot; player: FutCard }[] = [];
 
@@ -244,8 +276,10 @@ export const TacticalBoardView: React.FC<TacticalBoardViewProps> = ({
       const slot = slots[idx];
       let best: FutCard | null = null;
       let bestScore = -9999;
+      const candidateList =
+        slot.preferGroup === 'GK' && !hasEligibleGk ? clubPlayers : eligiblePool;
 
-      for (const p of clubPlayers) {
+      for (const p of candidateList) {
         if (used.has(p.id)) continue;
         if (slot.preferGroup === 'GK' && !p.isGK) continue;
         if (slot.preferGroup !== 'GK' && p.isGK) continue;
@@ -255,7 +289,9 @@ export const TacticalBoardView: React.FC<TacticalBoardViewProps> = ({
           : p.positionGroup === slot.preferGroup
           ? 7
           : -8;
-        const score = p.ovr * 2 + p.formScore * 0.15 + exactBonus;
+        const doubtfulPenalty =
+          excludeUnavailable && p.weeklyIntel?.availability === 'doubtful' ? -4 : 0;
+        const score = p.ovr * 2 + p.formScore * 0.15 + exactBonus + doubtfulPenalty;
         if (score > bestScore) {
           bestScore = score;
           best = p;
@@ -263,7 +299,10 @@ export const TacticalBoardView: React.FC<TacticalBoardViewProps> = ({
       }
 
       if (!best) {
-        best = clubPlayers.find((p) => !used.has(p.id)) || null;
+        best =
+          eligiblePool.find((p) => !used.has(p.id)) ||
+          clubPlayers.find((p) => !used.has(p.id)) ||
+          null;
       }
       if (best) {
         used.add(best.id);
@@ -276,9 +315,10 @@ export const TacticalBoardView: React.FC<TacticalBoardViewProps> = ({
       if (pl) assigned.push({ slot, player: pl });
     });
 
-    const reserves = clubPlayers.filter((p) => !used.has(p.id));
-    return { starters: assigned, bench: reserves };
-  }, [clubPlayers, activeFormation]);
+    const unavail = clubPlayers.filter((p) => !used.has(p.id) && isHardOut(p));
+    const reserves = clubPlayers.filter((p) => !used.has(p.id) && !isHardOut(p));
+    return { starters: assigned, bench: reserves, unavailableList: unavail };
+  }, [clubPlayers, activeFormation, excludeUnavailable]);
 
   if (!activeClub) return null;
 
@@ -350,9 +390,24 @@ export const TacticalBoardView: React.FC<TacticalBoardViewProps> = ({
                     <Shield className="w-5 h-5 text-slate-500 shrink-0" />
                   )}
                   <div className="min-w-0">
-                    <div className="text-xs font-bold truncate">{club.nameZh}</div>
+                    <div className="flex items-center gap-1 text-xs font-bold truncate">
+                      <span className="truncate">{club.nameZh}</span>
+                      {club.weeklyIntel &&
+                        club.weeklyIntel.conflictSeverity !== 'none' && (
+                          <span
+                            title={club.weeklyIntel.harmonyLabel}
+                            className="shrink-0 px-1 py-0.1 rounded bg-orange-500/25 text-[9px] text-orange-300 font-extrabold"
+                          >
+                            风波
+                          </span>
+                        )}
+                    </div>
                     <div className="text-[10px] text-slate-400 truncate">
                       {club.coachName} · {club.points}分
+                      {club.weeklyIntel &&
+                      club.weeklyIntel.injuredCount + club.weeklyIntel.suspendedCount > 0
+                        ? ` · 伤停${club.weeklyIntel.injuredCount + club.weeklyIntel.suspendedCount}`
+                        : ''}
                     </div>
                   </div>
                 </div>
@@ -384,6 +439,42 @@ export const TacticalBoardView: React.FC<TacticalBoardViewProps> = ({
                 <span className="px-2.5 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/35 text-xs font-bold text-amber-300">
                   {activeClub.leagueName} 第 {activeClub.rank} 名
                 </span>
+                {onToggleFavoriteClub && (
+                  <button
+                    type="button"
+                    onClick={() => onToggleFavoriteClub(activeClub.id)}
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-xs font-bold cursor-pointer transition-colors ${
+                      favoriteClubIds?.has(activeClub.id)
+                        ? 'bg-rose-500/20 border-rose-400/50 text-rose-300'
+                        : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-rose-400'
+                    }`}
+                  >
+                    <Heart
+                      className={`w-3 h-3 ${
+                        favoriteClubIds?.has(activeClub.id) ? 'fill-rose-400 text-rose-400' : ''
+                      }`}
+                    />
+                    {favoriteClubIds?.has(activeClub.id) ? '已关注主队' : '关注主队'}
+                  </button>
+                )}
+                {matches && onSelectMatch && (() => {
+                  const nxt = matches.find(
+                    (m) =>
+                      (m.status === 'pre' || m.status === 'in') &&
+                      (m.homeClubId === activeClub.id || m.awayClubId === activeClub.id)
+                  );
+                  if (!nxt) return null;
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => onSelectMatch(nxt)}
+                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sky-500/15 border border-sky-400/40 text-sky-300 text-xs font-bold cursor-pointer hover:bg-sky-500/25"
+                    >
+                      <Radio className="w-3 h-3" />
+                      下轮对阵: {nxt.homeNameZh} vs {nxt.awayNameZh} →
+                    </button>
+                  );
+                })()}
               </div>
               <p className="text-xs text-slate-400 mt-1">
                 赛季总战绩：{activeClub.played}战 {activeClub.wins}胜 {activeClub.draws}平{' '}
@@ -409,6 +500,148 @@ export const TacticalBoardView: React.FC<TacticalBoardViewProps> = ({
             ))}
           </div>
         </div>
+
+        {/* Club Weekly Injury, Suspension/Yellow-Card & Dressing-Room Conflict Intel Strip */}
+        {activeClub.weeklyIntel && (
+          <div className="rounded-2xl bg-slate-900/85 border border-slate-800 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                  <HeartPulse className="w-4 h-4 text-rose-400" />
+                  本周伤停 · 红黄牌 · 队内更衣室情报
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border ${
+                    activeClub.weeklyIntel.conflictSeverity === 'conflict'
+                      ? 'bg-rose-500/20 border-rose-500/45 text-rose-300'
+                      : activeClub.weeklyIntel.conflictSeverity === 'tension'
+                      ? 'bg-orange-500/20 border-orange-400/45 text-orange-300'
+                      : activeClub.weeklyIntel.conflictSeverity === 'rumor'
+                      ? 'bg-amber-500/15 border-amber-400/40 text-amber-300'
+                      : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                  }`}
+                >
+                  {activeClub.weeklyIntel.conflictSeverity === 'none' ? (
+                    <CheckCircle2 className="w-3 h-3" />
+                  ) : (
+                    <MessageSquareWarning className="w-3 h-3" />
+                  )}
+                  {activeClub.weeklyIntel.harmonyLabel}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+                <span>
+                  全队赛季累计:{' '}
+                  <strong className="text-yellow-300">
+                    {activeClub.weeklyIntel.seasonYellowsTotal}黄
+                  </strong>{' '}
+                  /{' '}
+                  <strong className="text-rose-400">
+                    {activeClub.weeklyIntel.seasonRedsTotal}红
+                  </strong>
+                </span>
+              </div>
+            </div>
+
+            {/* Quick Clickable Player Chips for Injured / Suspended / Yellow Warning */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {clubPlayers
+                .filter(
+                  (p) =>
+                    p.weeklyIntel &&
+                    (p.weeklyIntel.availability !== 'available' ||
+                      p.weeklyIntel.isSuspended ||
+                      p.weeklyIntel.yellowWarning)
+                )
+                .map((p) => {
+                  const wi = p.weeklyIntel!;
+                  const isSusp = wi.isSuspended;
+                  const isInj = wi.availability === 'injured';
+                  const isDbt = wi.availability === 'doubtful';
+                  const cls = isSusp
+                    ? 'bg-red-500/20 border-red-500/45 text-red-200'
+                    : isInj
+                    ? 'bg-rose-500/15 border-rose-500/40 text-rose-200'
+                    : isDbt
+                    ? 'bg-amber-500/15 border-amber-400/40 text-amber-200'
+                    : 'bg-yellow-400/15 border-yellow-400/40 text-yellow-200';
+                  const tag = isSusp
+                    ? wi.suspensionReason?.includes('红')
+                      ? '红牌停赛'
+                      : `${wi.seasonYellows}黄停赛`
+                    : isInj
+                    ? `伤缺·${wi.injuryType || '伤病'}`
+                    : isDbt
+                    ? `存疑·${wi.injuryType || '待评估'}`
+                    : `${wi.seasonYellows}黄·差1停赛`;
+
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => onSelectCard(p)}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-transform hover:-translate-y-0.5 cursor-pointer ${cls}`}
+                    >
+                      {isSusp ? (
+                        <Ban className="w-3 h-3 shrink-0" />
+                      ) : isInj ? (
+                        <HeartPulse className="w-3 h-3 shrink-0" />
+                      ) : (
+                        <AlertTriangle className="w-3 h-3 shrink-0" />
+                      )}
+                      <span>{p.nameZh || p.shortName}</span>
+                      <span className="opacity-80 font-normal">({tag})</span>
+                    </button>
+                  );
+                })}
+              {clubPlayers.every(
+                (p) =>
+                  !p.weeklyIntel ||
+                  (p.weeklyIntel.availability === 'available' &&
+                    !p.weeklyIntel.isSuspended &&
+                    !p.weeklyIntel.yellowWarning)
+              ) && (
+                <span className="text-xs text-emerald-300/90">
+                  本周全员健康且无停赛/黄牌临界预警球员。
+                </span>
+              )}
+            </div>
+
+            {/* Club Internal Conflict Headlines if present */}
+            {activeClub.weeklyIntel.conflictNews.length > 0 && (
+              <div className="rounded-xl bg-orange-950/20 border border-orange-500/30 p-3 space-y-1.5">
+                {activeClub.weeklyIntel.conflictNews.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between gap-2 text-xs text-slate-200"
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                      <span className="px-1.5 py-0.2 rounded bg-orange-500/25 text-[10px] font-bold text-orange-300">
+                        {item.categoryLabel}
+                      </span>
+                      <span className="font-medium truncate">{item.title}</span>
+                      <span className="text-[10.5px] text-slate-400">
+                        ({item.source} · {item.date})
+                      </span>
+                    </div>
+                    {item.url && (
+                      <a
+                        href={item.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="shrink-0 text-slate-400 hover:text-amber-300"
+                        title="查看报道"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Pitch + Coach Command Split */}
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
@@ -482,7 +715,7 @@ export const TacticalBoardView: React.FC<TacticalBoardViewProps> = ({
           </div>
 
           {/* Interactive 11v0 Green Football Pitch */}
-          <div className="xl:col-span-8 rounded-2xl pitch-turf border-2 border-emerald-500/30 shadow-2xl relative h-[650px] sm:h-[690px] overflow-hidden select-none">
+          <div className="theme-preserve-dark xl:col-span-8 rounded-2xl pitch-turf border-2 border-emerald-500/30 shadow-2xl relative h-[650px] sm:h-[690px] overflow-hidden select-none">
             {/* SVG Pitch Lines */}
             <svg
               viewBox="0 0 600 760"
@@ -542,14 +775,22 @@ export const TacticalBoardView: React.FC<TacticalBoardViewProps> = ({
               />
             </svg>
 
-            {/* Top Watermark */}
-            <div className="absolute top-3 left-4 right-4 flex items-center justify-between z-10 pointer-events-none">
-              <span className="px-3 py-1 rounded-full bg-black/50 backdrop-blur text-xs font-bold text-emerald-300 border border-emerald-400/30">
-                首发 11 人最佳动态阵容 · {activeFormation}
+            {/* Top Watermark & Healthy Lineup Switcher */}
+            <div className="absolute top-3 left-4 right-4 flex flex-wrap items-center justify-between gap-2 z-30">
+              <span className="px-3 py-1 rounded-full bg-black/55 backdrop-blur text-xs font-bold text-emerald-300 border border-emerald-400/30 pointer-events-none">
+                {excludeUnavailable ? '本周实战可用首发' : '纸面最高总评首发'} · {activeFormation}
               </span>
-              <span className="hidden sm:inline-flex items-center gap-1 px-3 py-1 rounded-full bg-black/50 backdrop-blur text-[11px] text-slate-200 border border-white/10">
-                <Sparkles className="w-3 h-3 text-amber-400" /> 点击任意球员卡查看球探报告或导出 PNG
-              </span>
+              <button
+                type="button"
+                onClick={() => setExcludeUnavailable((v) => !v)}
+                className={`px-3 py-1 rounded-full backdrop-blur text-[11px] font-bold border transition-colors cursor-pointer ${
+                  excludeUnavailable
+                    ? 'bg-emerald-500/25 border-emerald-400/50 text-emerald-200 hover:bg-emerald-500/35'
+                    : 'bg-rose-500/25 border-rose-400/50 text-rose-200 hover:bg-rose-500/35'
+                }`}
+              >
+                {excludeUnavailable ? '✓ 已自动排除伤缺与停赛' : '当前含伤停球员 (点击排除)'}
+              </button>
             </div>
 
             {/* 11 Positioned Starter Cards */}
@@ -591,6 +832,34 @@ export const TacticalBoardView: React.FC<TacticalBoardViewProps> = ({
             ))}
           </div>
         </div>
+
+        {/* Injured & Suspended Reserve Ward */}
+        {unavailableList.length > 0 && (
+          <div className="rounded-2xl bg-rose-950/15 border border-rose-500/30 p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex items-center gap-2 text-sm font-extrabold text-rose-300 uppercase tracking-wider">
+                <HeartPulse className="w-4 h-4 text-rose-400" />
+                伤病室与本轮禁赛名单 ({unavailableList.length} 名球员)
+              </h3>
+              <span className="text-xs text-slate-400">
+                点击角色卡可查看具体伤病原因、预计复出日期与赛季红黄牌记录
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 min-[460px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-y-6 gap-x-4 justify-items-center">
+              {unavailableList.map((p) => (
+                <FutCardView
+                  key={p.id}
+                  card={p}
+                  size="md"
+                  onClick={onSelectCard}
+                  onCompareToggle={onCompareToggle}
+                  isCompared={comparedIds.has(p.id)}
+                />
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -7,7 +7,23 @@
       "totalCards": 3101,
       "potmCount": 10,
       "totwCount": 99,
-      "generatedAt": "2026-12-11T02:23:33.861924+00:00"
+      "generatedAt": "2026-12-11T03:54:30.097079+00:00",
+      "weeklyIntel": {
+        "syncedAt": "2026-12-11T03:54:28.903866+00:00",
+        "weekLabel": "2026年第50周 (12.11 更新)",
+        "totalInjured": 247,
+        "totalDoubtful": 84,
+        "totalSuspended": 24,
+        "totalYellowWarning": 85,
+        "conflictClubsCount": 16,
+        "conflictItemsCount": 30,
+        "sources": [
+          "Transfermarkt 五大联赛实时伤病库",
+          "ESPN 赛季全量红黄牌与停赛规则引擎",
+          "英超官方 FPL 伤停出战概率接口",
+          "Google News / ESPN 更衣室与帅位情报雷达"
+        ]
+      }
     },
     {
       "month": "2026-11",
@@ -15,7 +31,8 @@
       "totalCards": 3101,
       "potmCount": 10,
       "totwCount": 100,
-      "generatedAt": "2026-12-11T01:39:40.194010+00:00"
+      "generatedAt": "2026-12-11T01:39:40.194010+00:00",
+      "weeklyIntel": null
     },
     {
       "month": "2026-10",
@@ -23,7 +40,8 @@
       "totalCards": 3101,
       "potmCount": 10,
       "totwCount": 100,
-      "generatedAt": "2026-12-11T01:39:33.644708+00:00"
+      "generatedAt": "2026-12-11T01:39:33.644708+00:00",
+      "weeklyIntel": null
     },
     {
       "month": "2026-09",
@@ -31,7 +49,8 @@
       "totalCards": 3101,
       "potmCount": 10,
       "totwCount": 100,
-      "generatedAt": "2026-12-11T01:39:26.092391+00:00"
+      "generatedAt": "2026-12-11T01:39:26.092391+00:00",
+      "weeklyIntel": null
     }
   ]
 }

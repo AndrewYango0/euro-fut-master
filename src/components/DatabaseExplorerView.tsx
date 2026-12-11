@@ -1,9 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowUpDown,
+  Ban,
   ChevronLeft,
   ChevronRight,
   Filter,
+  Heart,
+  HeartPulse,
+  MessageSquareWarning,
   RotateCcw,
   Search,
   Sparkles,
@@ -21,6 +26,7 @@ interface DatabaseExplorerViewProps {
   onSelectCard: (card: FutCard) => void;
   onCompareToggle: (card: FutCard, e: React.MouseEvent) => void;
   comparedIds: Set<string>;
+  favoriteCardIds?: Set<string>;
 }
 
 type SortKey =
@@ -30,6 +36,8 @@ type SortKey =
   | 'delta_asc'
   | 'goals_desc'
   | 'assists_desc'
+  | 'yc_desc'
+  | 'rc_desc'
   | 's1_desc'
   | 's2_desc'
   | 's3_desc'
@@ -37,6 +45,8 @@ type SortKey =
   | 's5_desc'
   | 's6_desc'
   | 'age_asc';
+
+type IntelQuickFilter = 'all' | 'injured' | 'suspended' | 'yellow_warn' | 'conflict';
 
 const PAGE_SIZE = 36;
 
@@ -47,8 +57,10 @@ export const DatabaseExplorerView: React.FC<DatabaseExplorerViewProps> = ({
   onSelectCard,
   onCompareToggle,
   comparedIds,
+  favoriteCardIds,
 }) => {
   const [query, setQuery] = useState('');
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [roleFilter, setRoleFilter] = useState<'all' | 'player' | 'coach'>('all');
   const [leagueFilter, setLeagueFilter] = useState<'all' | LeagueId>('all');
   const [clubFilter, setClubFilter] = useState<string>('all');
@@ -57,6 +69,7 @@ export const DatabaseExplorerView: React.FC<DatabaseExplorerViewProps> = ({
   const [rarityFilter, setRarityFilter] = useState<'all' | CardRarity>('all');
   const [minOvr, setMinOvr] = useState<number>(0);
   const [deltaMode, setDeltaMode] = useState<'all' | 'up' | 'down'>('all');
+  const [intelFilter, setIntelFilter] = useState<IntelQuickFilter>('all');
   const [sortBy, setSortBy] = useState<SortKey>('ovr_desc');
   const [page, setPage] = useState<number>(1);
 
@@ -73,6 +86,7 @@ export const DatabaseExplorerView: React.FC<DatabaseExplorerViewProps> = ({
   const filteredCards = useMemo(() => {
     const q = query.trim().toLowerCase();
     const res = cards.filter((c) => {
+      if (onlyFavorites && favoriteCardIds && !favoriteCardIds.has(c.id)) return false;
       if (roleFilter !== 'all' && c.role !== roleFilter) return false;
       if (leagueFilter !== 'all' && c.leagueId !== leagueFilter) return false;
       if (clubFilter !== 'all' && c.clubId !== clubFilter) return false;
@@ -82,6 +96,16 @@ export const DatabaseExplorerView: React.FC<DatabaseExplorerViewProps> = ({
       if (minOvr > 0 && c.ovr < minOvr) return false;
       if (deltaMode === 'up' && c.ovrDelta <= 0) return false;
       if (deltaMode === 'down' && c.ovrDelta >= 0) return false;
+      if (intelFilter === 'injured') {
+        const av = c.weeklyIntel?.availability;
+        if (av !== 'injured' && av !== 'doubtful') return false;
+      } else if (intelFilter === 'suspended') {
+        if (!c.weeklyIntel?.isSuspended) return false;
+      } else if (intelFilter === 'yellow_warn') {
+        if (!c.weeklyIntel?.yellowWarning) return false;
+      } else if (intelFilter === 'conflict') {
+        if (!c.weeklyIntel || c.weeklyIntel.conflictSeverity === 'none') return false;
+      }
 
       if (q) {
         const hay = [
@@ -93,6 +117,10 @@ export const DatabaseExplorerView: React.FC<DatabaseExplorerViewProps> = ({
           c.nationality,
           c.position,
           c.tacticalStyle || '',
+          c.weeklyIntel?.injuryType || '',
+          c.weeklyIntel?.suspensionReason || '',
+          c.weeklyIntel?.conflictTag || '',
+          c.weeklyIntel?.conflictSummary || '',
           ...(c.playStyles || []),
         ]
           .join(' ')
@@ -114,6 +142,17 @@ export const DatabaseExplorerView: React.FC<DatabaseExplorerViewProps> = ({
           return (b.playerStats?.goals || 0) - (a.playerStats?.goals || 0) || b.ovr - a.ovr;
         case 'assists_desc':
           return (b.playerStats?.assists || 0) - (a.playerStats?.assists || 0) || b.ovr - a.ovr;
+        case 'yc_desc':
+          return (
+            (b.weeklyIntel?.seasonYellows || 0) - (a.weeklyIntel?.seasonYellows || 0) ||
+            b.ovr - a.ovr
+          );
+        case 'rc_desc':
+          return (
+            (b.weeklyIntel?.seasonReds || 0) - (a.weeklyIntel?.seasonReds || 0) ||
+            (b.weeklyIntel?.seasonYellows || 0) - (a.weeklyIntel?.seasonYellows || 0) ||
+            b.ovr - a.ovr
+          );
         case 's1_desc':
           return b.attributes.s1 - a.attributes.s1 || b.ovr - a.ovr;
         case 's2_desc':
@@ -145,7 +184,10 @@ export const DatabaseExplorerView: React.FC<DatabaseExplorerViewProps> = ({
     rarityFilter,
     minOvr,
     deltaMode,
+    intelFilter,
     sortBy,
+    onlyFavorites,
+    favoriteCardIds,
   ]);
 
   const totalPages = Math.max(1, Math.ceil(filteredCards.length / PAGE_SIZE));
@@ -157,6 +199,7 @@ export const DatabaseExplorerView: React.FC<DatabaseExplorerViewProps> = ({
 
   const resetFilters = () => {
     setQuery('');
+    setOnlyFavorites(false);
     setRoleFilter('all');
     setLeagueFilter('all');
     setClubFilter('all');
@@ -165,6 +208,7 @@ export const DatabaseExplorerView: React.FC<DatabaseExplorerViewProps> = ({
     setRarityFilter('all');
     setMinOvr(0);
     setDeltaMode('all');
+    setIntelFilter('all');
     setSortBy('ovr_desc');
     setPage(1);
   };
@@ -236,6 +280,8 @@ export const DatabaseExplorerView: React.FC<DatabaseExplorerViewProps> = ({
                 <option value="delta_asc" className="bg-slate-900">按本月跌幅 ▼ 排序</option>
                 <option value="goals_desc" className="bg-slate-900">按本月进球数降序</option>
                 <option value="assists_desc" className="bg-slate-900">按本月助攻数降序</option>
+                <option value="yc_desc" className="bg-slate-900">按本赛季累计黄牌数降序</option>
+                <option value="rc_desc" className="bg-slate-900">按本赛季累计红牌数降序</option>
                 <option value="s1_desc" className="bg-slate-900">按速度 PAC / 扑救 / 战术降序</option>
                 <option value="s2_desc" className="bg-slate-900">按射门 SHO / 手型 / 进攻降序</option>
                 <option value="s3_desc" className="bg-slate-900">按传球 PAS / 开球 / 防线降序</option>
@@ -245,6 +291,24 @@ export const DatabaseExplorerView: React.FC<DatabaseExplorerViewProps> = ({
                 <option value="age_asc" className="bg-slate-900">按年龄由小到大（新星优先）</option>
               </select>
             </div>
+
+            {favoriteCardIds && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOnlyFavorites((v) => !v);
+                  setPage(1);
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                  onlyFavorites
+                    ? 'bg-rose-500/20 border-rose-400 text-rose-300'
+                    : 'bg-slate-950 border-slate-800 text-slate-300 hover:text-white'
+                }`}
+              >
+                <Heart className={`w-3.5 h-3.5 ${onlyFavorites ? 'fill-rose-400 text-rose-400' : ''}`} />
+                我的收藏 ({favoriteCardIds.size})
+              </button>
+            )}
 
             <button
               type="button"
@@ -465,6 +529,66 @@ export const DatabaseExplorerView: React.FC<DatabaseExplorerViewProps> = ({
               }`}
             >
               <Sparkles className="w-3 h-3" /> 仅看月度最佳 POTM
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setIntelFilter(intelFilter === 'injured' ? 'all' : 'injured');
+                setPage(1);
+              }}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all cursor-pointer ${
+                intelFilter === 'injured'
+                  ? 'bg-rose-500/25 border-rose-400 text-rose-200'
+                  : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-rose-300'
+              }`}
+            >
+              <HeartPulse className="w-3 h-3" /> 当前伤缺/存疑
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setIntelFilter(intelFilter === 'suspended' ? 'all' : 'suspended');
+                setPage(1);
+              }}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all cursor-pointer ${
+                intelFilter === 'suspended'
+                  ? 'bg-red-600/25 border-red-400 text-red-200'
+                  : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-red-300'
+              }`}
+            >
+              <Ban className="w-3 h-3" /> 本轮禁赛
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setIntelFilter(intelFilter === 'yellow_warn' ? 'all' : 'yellow_warn');
+                setPage(1);
+              }}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all cursor-pointer ${
+                intelFilter === 'yellow_warn'
+                  ? 'bg-yellow-400/25 border-yellow-300 text-yellow-200'
+                  : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-yellow-300'
+              }`}
+            >
+              <AlertTriangle className="w-3 h-3" /> 黄牌停赛预警
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setIntelFilter(intelFilter === 'conflict' ? 'all' : 'conflict');
+                setPage(1);
+              }}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all cursor-pointer ${
+                intelFilter === 'conflict'
+                  ? 'bg-orange-500/25 border-orange-400 text-orange-200'
+                  : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-orange-300'
+              }`}
+            >
+              <MessageSquareWarning className="w-3 h-3" /> 队内矛盾/风波
             </button>
           </div>
 

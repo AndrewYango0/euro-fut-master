@@ -28,6 +28,7 @@ export const FutCardView: React.FC<FutCardViewProps> = ({
 
   const theme = RARITY_THEMES[card.rarity] || RARITY_THEMES.gold_common;
   const attrLabels = getAttributeLabels(card);
+  const wi = card.weeklyIntel;
 
   const initials = card.shortName
     .split(/\s+/)
@@ -36,13 +37,79 @@ export const FutCardView: React.FC<FutCardViewProps> = ({
     .map((s) => s[0]?.toUpperCase())
     .join('');
 
+  // Resolve compact weekly status pill for card faces
+  const weeklyPill = (() => {
+    if (!wi) return null;
+    if (card.role === 'player') {
+      if (wi.availability === 'injured') {
+        return {
+          short: '伤缺',
+          full: wi.injuryType ? `伤缺·${wi.injuryType.slice(0, 4)}` : '伤病缺阵',
+          cls: 'bg-rose-600 text-white border-rose-300',
+        };
+      }
+      if (wi.isSuspended) {
+        return {
+          short: '停赛',
+          full: wi.suspensionReason?.includes('红') ? '红牌停赛' : `${wi.seasonYellows}黄停赛`,
+          cls: 'bg-red-600 text-white border-red-300',
+        };
+      }
+      if (wi.availability === 'doubtful') {
+        return {
+          short: '存疑',
+          full: wi.playChance ? `存疑 ${wi.playChance}%` : '出战存疑',
+          cls: 'bg-amber-500 text-slate-950 border-amber-200',
+        };
+      }
+      if (wi.yellowWarning) {
+        return {
+          short: `${wi.seasonYellows}黄!`,
+          full: `${wi.seasonYellows}黄·差1停赛`,
+          cls: 'bg-yellow-400 text-slate-950 border-yellow-100',
+        };
+      }
+      if (wi.conflictSeverity === 'conflict' || wi.conflictSeverity === 'tension') {
+        return {
+          short: '风波',
+          full: wi.conflictTag || '队内风波',
+          cls: 'bg-orange-600 text-white border-orange-300',
+        };
+      }
+      return null;
+    }
+    // Coach card
+    if (wi.conflictSeverity === 'conflict') {
+      return {
+        short: '矛盾',
+        full: wi.conflictTag || '队内矛盾',
+        cls: 'bg-rose-600 text-white border-rose-300',
+      };
+    }
+    if (wi.conflictSeverity === 'tension') {
+      return {
+        short: '暗流',
+        full: wi.conflictTag || '更衣室暗流',
+        cls: 'bg-orange-500 text-slate-950 border-orange-200',
+      };
+    }
+    if (wi.conflictSeverity === 'rumor') {
+      return {
+        short: '传闻',
+        full: '更衣室传闻',
+        cls: 'bg-amber-400/90 text-slate-950 border-amber-200',
+      };
+    }
+    return null;
+  })();
+
   // Compact tactical pitch card
   if (size === 'sm') {
     return (
       <div
         ref={cardRef}
         onClick={() => onClick?.(card)}
-        className={`group relative w-[104px] h-[146px] select-none cursor-pointer transition-transform duration-200 hover:-translate-y-1.5 ${
+        className={`theme-preserve-dark group relative w-[104px] h-[146px] select-none cursor-pointer transition-transform duration-200 hover:-translate-y-1.5 ${
           selected ? 'scale-105 ring-2 ring-amber-400 rounded-xl' : ''
         }`}
       >
@@ -101,7 +168,13 @@ export const FutCardView: React.FC<FutCardViewProps> = ({
             </div>
           </div>
 
-          {card.ovrDelta !== 0 && (
+          {weeklyPill ? (
+            <span
+              className={`absolute top-1.5 right-1.5 z-20 px-1 py-0.2 rounded text-[8.5px] font-extrabold leading-tight border shadow ${weeklyPill.cls}`}
+            >
+              {weeklyPill.short}
+            </span>
+          ) : card.ovrDelta !== 0 ? (
             <span
               className={`absolute top-1.5 right-1.5 z-20 px-1 py-0.2 rounded text-[9px] font-bold leading-tight ${
                 card.ovrDelta > 0
@@ -111,7 +184,7 @@ export const FutCardView: React.FC<FutCardViewProps> = ({
             >
               {card.ovrDelta > 0 ? `+${card.ovrDelta}` : card.ovrDelta}
             </span>
-          )}
+          ) : null}
 
           <div className={`relative z-10 text-center pb-2 ${theme.textPrimary}`}>
             <div
@@ -135,7 +208,7 @@ export const FutCardView: React.FC<FutCardViewProps> = ({
 
   return (
     <div
-      className={`group relative ${dimClass} select-none ${
+      className={`theme-preserve-dark group relative ${dimClass} select-none ${
         onClick ? 'cursor-pointer' : ''
       } transition-all duration-250 hover:-translate-y-1.5`}
       onClick={() => onClick?.(card)}
@@ -286,6 +359,44 @@ export const FutCardView: React.FC<FutCardViewProps> = ({
               isLg ? 'h-[172px] -mr-2' : 'h-[122px] -mr-1'
             }`}
           >
+            {/* Weekly Injury / Suspension / Conflict Status Badge on Card Face */}
+            {weeklyPill && (
+              <div
+                className={`absolute top-1.5 right-1.5 z-20 px-1.5 py-0.5 rounded-md border font-sans font-extrabold shadow-md leading-none ${
+                  isLg ? 'text-[10.5px]' : 'text-[8.5px]'
+                } ${weeklyPill.cls}`}
+              >
+                {weeklyPill.full}
+              </div>
+            )}
+
+            {/* Player Season Red / Yellow Card Tally Mini Badges */}
+            {card.role === 'player' && wi && (wi.seasonYellows > 0 || wi.seasonReds > 0) && (
+              <div className="absolute bottom-1 right-1.5 z-20 flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-950/80 backdrop-blur-xs border border-white/15 shadow">
+                {wi.seasonYellows > 0 && (
+                  <span className="inline-flex items-center gap-0.5 text-[9px] font-fut font-bold text-yellow-300 leading-none">
+                    <span className="inline-block w-2 h-2.5 rounded-[1.5px] bg-yellow-400 border border-yellow-200/70" />
+                    {wi.seasonYellows}
+                  </span>
+                )}
+                {wi.seasonReds > 0 && (
+                  <span className="inline-flex items-center gap-0.5 text-[9px] font-fut font-bold text-rose-300 leading-none">
+                    <span className="inline-block w-2 h-2.5 rounded-[1.5px] bg-red-600 border border-red-300/70" />
+                    {wi.seasonReds}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {/* Coach Squad Injury/Ban Mini Counter */}
+            {card.role === 'coach' &&
+              wi &&
+              ((wi.squadInjuredCount || 0) + (wi.squadSuspendedCount || 0) > 0) && (
+                <div className="absolute bottom-1 right-1.5 z-20 px-1.5 py-0.5 rounded bg-slate-950/80 border border-white/15 text-[8.5px] font-bold text-slate-200 leading-none shadow">
+                  伤停 {(wi.squadInjuredCount || 0) + (wi.squadSuspendedCount || 0)}人
+                </div>
+              )}
+
             {!imgFailed && card.avatarUrl ? (
               <img
                 src={card.avatarUrl}

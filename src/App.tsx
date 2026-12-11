@@ -1,52 +1,136 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  BarChart3,
+  Calculator,
   Calendar,
   Compass,
   Database,
   GitCompare,
   Info,
   Loader2,
+  Moon,
+  Radio,
+  Siren,
   Sparkles,
+  Sun,
   Terminal,
+  Trash2,
   Trophy,
   X,
 } from 'lucide-react';
 import { CardDetailModal } from './components/CardDetailModal';
 import { ComparePkView } from './components/ComparePkView';
+import { ComplianceFooter } from './components/ComplianceFooter';
 import { DatabaseExplorerView } from './components/DatabaseExplorerView';
+import { LeagueDatabaseView } from './components/LeagueDatabaseView';
+import { LiveMatchTicker } from './components/LiveMatchTicker';
+import { MatchAnalysisModal } from './components/MatchAnalysisModal';
+import { MatchCenterView } from './components/MatchCenterView';
+import { PredictionSimulatorView } from './components/PredictionSimulatorView';
 import { TacticalBoardView } from './components/TacticalBoardView';
 import { TrendsLeaderboardView } from './components/TrendsLeaderboardView';
-import { DatasetIndex, FutCard, MonthlyDataset } from './types/football';
+import { WeeklyIntelView } from './components/WeeklyIntelView';
+import {
+  DatasetIndex,
+  FutCard,
+  LeagueId,
+  MatchHubDataset,
+  MatchItem,
+  MonthlyDataset,
+  SimMatchSelection,
+  SimOutcomeCode,
+} from './types/football';
+import { fetchLiveEspnUpdatesForDates } from './utils/liveScoreService';
+import { useUserPreferences } from './utils/userPreferences';
 
-type ActiveTab = 'explorer' | 'trends' | 'tactics' | 'pk';
+type ActiveTab =
+  | 'matches'
+  | 'leagues'
+  | 'simulator'
+  | 'weekly'
+  | 'explorer'
+  | 'trends'
+  | 'tactics'
+  | 'pk';
 
 export const App: React.FC = () => {
   const [indexData, setIndexData] = useState<DatasetIndex | null>(null);
   const [selectedMonth, setSelectedMonth] = useState<string>('');
   const [datasetCache, setDatasetCache] = useState<Record<string, MonthlyDataset>>({});
+  const [matchHub, setMatchHub] = useState<MatchHubDataset | null>(null);
+  const [livePatches, setLivePatches] = useState<Map<string, Partial<MatchItem>>>(
+    () => new Map()
+  );
+  const [scoreChangedIds, setScoreChangedIds] = useState<Set<string>>(() => new Set());
+  const [liveStatus, setLiveStatus] = useState<{
+    loading: boolean;
+    lastFetchedAt: string | null;
+    online: boolean | null;
+    autoRefresh: boolean;
+  }>({
+    loading: false,
+    lastFetchedAt: null,
+    online: null,
+    autoRefresh: false,
+  });
+
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>('explorer');
+  // Portal Navigation State (defaults to Match Portal per design alignment)
+  const [activeTab, setActiveTab] = useState<ActiveTab>('matches');
+  const [targetLeagueId, setTargetLeagueId] = useState<LeagueId>('eng.1');
+  const [simulatorSubTab, setSimulatorSubTab] = useState<'ai' | 'slip' | 'calendar'>('ai');
+
+  // Modals & Selection States
+  const [activeMatchId, setActiveMatchId] = useState<string | null>(null);
   const [activeCard, setActiveCard] = useState<FutCard | null>(null);
   const [comparedIds, setComparedIds] = useState<string[]>([]);
+  const [simSelections, setSimSelections] = useState<Record<string, SimMatchSelection>>({});
   const [targetClubId, setTargetClubId] = useState<string | null>(null);
   const [showPipelineModal, setShowPipelineModal] = useState<boolean>(false);
 
-  // Load dataset index on mount
+  const {
+    prefs,
+    toggleThemeMode,
+    togglePinnedMatch,
+    toggleFavoriteClub,
+    toggleFavoriteCard,
+    saveSimSlip,
+    deleteSimSlip,
+  } = useUserPreferences();
+
+  const pinnedIdSet = useMemo(() => new Set(prefs.pinnedMatchIds), [prefs.pinnedMatchIds]);
+  const favoriteClubIdSet = useMemo(
+    () => new Set(prefs.favoriteClubIds),
+    [prefs.favoriteClubIds]
+  );
+  const favoriteCardIdSet = useMemo(
+    () => new Set(prefs.favoriteCardIds),
+    [prefs.favoriteCardIds]
+  );
+
+  // Load dataset index & match_hub.json on mount
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
         setLoading(true);
-        const res = await fetch('./data/index.json');
-        if (!res.ok) throw new Error(`无法加载月度索引 (HTTP ${res.status})`);
-        const idx: DatasetIndex = await res.json();
+        const [idxRes, hubRes] = await Promise.all([
+          fetch('./data/index.json'),
+          fetch('./data/match_hub.json').catch(() => null),
+        ]);
+        if (!idxRes.ok) throw new Error(`无法加载月度索引 (HTTP ${idxRes.status})`);
+        const idx: DatasetIndex = await idxRes.json();
         if (cancelled) return;
         setIndexData(idx);
-        // Default to latest full match month or latestMonth
         const initial = idx.latestMonth || idx.availableMonths[0]?.month || '';
         setSelectedMonth(initial);
+
+        if (hubRes && hubRes.ok) {
+          const hubJson: MatchHubDataset = await hubRes.json();
+          if (!cancelled) setMatchHub(hubJson);
+        }
       } catch (err) {
         if (!cancelled) {
           setError(err instanceof Error ? err.message : '数据索引加载失败');
@@ -59,7 +143,7 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Load monthly dataset whenever selectedMonth changes
+  // Load monthly FIFA cards dataset whenever selectedMonth changes
   useEffect(() => {
     if (!selectedMonth) return;
     if (datasetCache[selectedMonth]) {
@@ -91,13 +175,121 @@ export const App: React.FC = () => {
 
   const currentDataset = selectedMonth ? datasetCache[selectedMonth] : null;
 
-  const comparedIdSet = useMemo(() => new Set(comparedIds), [comparedIds]);
+  // Merge static matchHub matches with any live ESPN updates
+  const mergedMatches = useMemo(() => {
+    if (!matchHub) return [];
+    if (livePatches.size === 0) return matchHub.matches;
+    return matchHub.matches.map((m) => {
+      const patch = livePatches.get(m.id);
+      return patch ? { ...m, ...patch } : m;
+    });
+  }, [matchHub, livePatches]);
 
+  const mergedHub = useMemo<MatchHubDataset | null>(() => {
+    if (!matchHub) return null;
+    return {
+      ...matchHub,
+      matches: mergedMatches,
+    };
+  }, [matchHub, mergedMatches]);
+
+  // Reference Beijing date (today, clamped neatly if viewing historical snapshot)
+  const referenceDateBj = useMemo(() => {
+    const nowBj = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+    return nowBj;
+  }, []);
+
+  // Live ESPN refresh handler
+  const handleRefreshLiveScores = useCallback(async () => {
+    if (!matchHub) return;
+    setLiveStatus((prev) => ({ ...prev, loading: true }));
+    const tomorrowBj = new Date(Date.now() + 32 * 3600000).toISOString().slice(0, 10);
+    const res = await fetchLiveEspnUpdatesForDates(
+      [referenceDateBj, tomorrowBj],
+      mergedMatches
+    );
+    if (res.updatedMatches.size > 0) {
+      setLivePatches((prev) => {
+        const next = new Map(prev);
+        res.updatedMatches.forEach((v, k) => next.set(k, v));
+        return next;
+      });
+    }
+    if (res.scoreChangedIds.size > 0) {
+      setScoreChangedIds(res.scoreChangedIds);
+      window.setTimeout(() => setScoreChangedIds(new Set()), 8000);
+    }
+    setLiveStatus((prev) => ({
+      ...prev,
+      loading: false,
+      lastFetchedAt: res.fetchedAt,
+      online: res.online,
+    }));
+  }, [matchHub, referenceDateBj, mergedMatches]);
+
+  // Optional 60s auto-refresh timer
+  useEffect(() => {
+    if (!liveStatus.autoRefresh) return;
+    handleRefreshLiveScores();
+    const timer = window.setInterval(handleRefreshLiveScores, 60000);
+    return () => window.clearInterval(timer);
+  }, [liveStatus.autoRefresh, handleRefreshLiveScores]);
+
+  const activeMatch = useMemo(
+    () =>
+      activeMatchId ? mergedMatches.find((m) => m.id === activeMatchId) || null : null,
+    [activeMatchId, mergedMatches]
+  );
+
+  const comparedIdSet = useMemo(() => new Set(comparedIds), [comparedIds]);
   const comparedCards = useMemo(() => {
     if (!currentDataset) return [];
     const map = new Map(currentDataset.cards.map((c) => [c.id, c]));
     return comparedIds.map((id) => map.get(id)).filter((x): x is FutCard => Boolean(x));
   }, [currentDataset, comparedIds]);
+
+  const activeSimCount = useMemo(
+    () => Object.values(simSelections).filter((s) => s.outcomes.length > 0).length,
+    [simSelections]
+  );
+
+  const handleToggleSimOutcome = useCallback((matchId: string, code: SimOutcomeCode) => {
+    setSimSelections((prev) => {
+      const cur = prev[matchId] || { matchId, outcomes: [], isBanker: false };
+      const exists = cur.outcomes.includes(code);
+      const nextOutcomes = exists
+        ? cur.outcomes.filter((c) => c !== code)
+        : [...cur.outcomes, code].sort((a, b) => b.localeCompare(a));
+      const next = { ...prev };
+      if (nextOutcomes.length === 0) {
+        delete next[matchId];
+      } else {
+        next[matchId] = { ...cur, outcomes: nextOutcomes };
+      }
+      return next;
+    });
+  }, []);
+
+  const handleToggleSimBanker = useCallback((matchId: string) => {
+    setSimSelections((prev) => {
+      const cur = prev[matchId];
+      if (!cur) return prev;
+      return {
+        ...prev,
+        [matchId]: { ...cur, isBanker: !cur.isBanker },
+      };
+    });
+  }, []);
+
+  const handleImportSimSelections = useCallback((items: SimMatchSelection[]) => {
+    const next: Record<string, SimMatchSelection> = {};
+    for (const item of items) {
+      if (item.outcomes.length > 0) {
+        next[item.matchId] = item;
+      }
+    }
+    setSimSelections(next);
+  }, []);
 
   const handleCompareToggle = (card: FutCard, e?: React.MouseEvent) => {
     e?.stopPropagation();
@@ -117,6 +309,27 @@ export const App: React.FC = () => {
     setActiveTab('tactics');
   };
 
+  const handleJumpToLeague = (leagueId: LeagueId) => {
+    setTargetLeagueId(leagueId);
+    setActiveTab('leagues');
+  };
+
+  const handleJumpToSimulator = (subTab: 'ai' | 'slip' | 'calendar' = 'ai') => {
+    setSimulatorSubTab(subTab);
+    setActiveTab('simulator');
+  };
+
+  const activeCardNextMatch = useMemo(() => {
+    if (!activeCard || !mergedMatches.length) return null;
+    return (
+      mergedMatches.find(
+        (m) =>
+          (m.status === 'pre' || m.status === 'in') &&
+          (m.homeClubId === activeCard.clubId || m.awayClubId === activeCard.clubId)
+      ) || null
+    );
+  }, [activeCard, mergedMatches]);
+
   const statsSummary = useMemo(() => {
     if (!currentDataset) return { potm: 0, totw: 0, risers: 0 };
     let potm = 0;
@@ -132,33 +345,54 @@ export const App: React.FC = () => {
 
   return (
     <div className="min-h-screen flex flex-col">
-      {/* Sticky Top Header */}
-      <header className="sticky top-0 z-40 bg-[#070b14]/90 backdrop-blur-xl border-b border-slate-800/90">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      {/* Sticky Top Portal Header */}
+      <header className="sticky top-0 z-40 bg-[#070b14]/95 backdrop-blur-xl border-b border-slate-800/90">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-2.5 flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
           {/* Brand Logo */}
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-300 via-amber-500 to-yellow-700 flex items-center justify-center shadow-[0_0_20px_rgba(250,204,21,0.35)]">
+            <div
+              onClick={() => setActiveTab('matches')}
+              className="flex items-center gap-3 cursor-pointer"
+            >
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-300 via-amber-500 to-yellow-700 flex items-center justify-center shadow-[0_0_20px_rgba(250,204,21,0.35)]">
                 <Trophy className="w-5 h-5 text-slate-950 stroke-[2.5]" />
               </div>
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="font-fut text-xl font-bold tracking-wider text-white">
+                  <span className="font-fut text-lg sm:text-xl font-bold tracking-wider text-white">
                     EURO FUT <span className="text-amber-400">MASTER</span>
                   </span>
                   <span className="hidden sm:inline-block px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/30 text-[10px] font-bold text-amber-300">
-                    五大联赛全量版
+                    赛事比分 · 盘路指数 · FIFA卡门户
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-400">
-                  欧洲五大联赛 96 队全员与主帅 FIFA 月度动态角色卡速查分析平台
+                <p className="text-[11px] text-slate-400 hidden sm:block">
+                  五大联赛即时赛程比分 · 11v11对阵推演 · 欧亚盘路资料库 · 3100+月度动态角色卡
                 </p>
               </div>
             </div>
 
-            {/* Mobile Month Switcher */}
-            {indexData && (
-              <div className="flex lg:hidden items-center gap-1.5">
+            {/* Mobile Theme Toggle & Month Switcher */}
+            <div className="flex xl:hidden items-center gap-1.5">
+              <button
+                type="button"
+                onClick={toggleThemeMode}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer"
+                title={prefs.themeMode === 'light' ? '切换至深色模式' : '切换至浅色模式'}
+              >
+                {prefs.themeMode === 'light' ? (
+                  <>
+                    <Moon className="w-3.5 h-3.5 text-slate-500" />
+                    <span>深色</span>
+                  </>
+                ) : (
+                  <>
+                    <Sun className="w-3.5 h-3.5 text-amber-400" />
+                    <span>浅色</span>
+                  </>
+                )}
+              </button>
+              {indexData && (
                 <select
                   value={selectedMonth}
                   onChange={(e) => setSelectedMonth(e.target.value)}
@@ -170,19 +404,27 @@ export const App: React.FC = () => {
                     </option>
                   ))}
                 </select>
-              </div>
-            )}
+              )}
+            </div>
           </div>
 
-          {/* Center Navigation Tabs */}
-          <nav className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0">
+          {/* 7-Module Portal Navigation Bar */}
+          <nav className="flex items-center gap-1.5 overflow-x-auto pb-1 xl:pb-0">
             {[
-              { id: 'explorer', label: '角色卡速查库', icon: Database },
-              { id: 'trends', label: '月度最佳与涨跌榜', icon: Sparkles },
-              { id: 'tactics', label: '96队阵容战术板', icon: Compass },
+              { id: 'matches', label: '赛事比分', icon: Radio },
+              { id: 'leagues', label: '联赛资料库', icon: BarChart3 },
+              {
+                id: 'simulator',
+                label: `模拟预测${activeSimCount ? ` (${activeSimCount})` : ''}`,
+                icon: Calculator,
+              },
+              { id: 'explorer', label: '角色卡库', icon: Database },
+              { id: 'weekly', label: '伤停与更衣室', icon: Siren },
+              { id: 'trends', label: '月度风云榜', icon: Sparkles },
+              { id: 'tactics', label: '96队战术板', icon: Compass },
               {
                 id: 'pk',
-                label: `PK 对比台${comparedIds.length ? ` (${comparedIds.length})` : ''}`,
+                label: `PK对比台${comparedIds.length ? ` (${comparedIds.length})` : ''}`,
                 icon: GitCompare,
               },
             ].map((tab) => {
@@ -193,7 +435,7 @@ export const App: React.FC = () => {
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id as ActiveTab)}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
                     isAct
                       ? 'bg-amber-400 text-slate-950 shadow-[0_4px_16px_rgba(250,204,21,0.3)]'
                       : 'bg-slate-900/90 text-slate-300 border border-slate-800 hover:border-slate-700 hover:text-white'
@@ -206,12 +448,30 @@ export const App: React.FC = () => {
             })}
           </nav>
 
-          {/* Right Month Switcher & Automation Guide */}
-          <div className="hidden lg:flex items-center gap-2.5">
+          {/* Right Theme Switcher, Month Switcher & Pipeline Modal Trigger */}
+          <div className="hidden xl:flex items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleThemeMode}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 transition-colors cursor-pointer"
+              title={prefs.themeMode === 'light' ? '当前为浅色模式，点击切换至深色模式' : '当前为深色模式，点击切换至浅色模式'}
+            >
+              {prefs.themeMode === 'light' ? (
+                <>
+                  <Sun className="w-3.5 h-3.5 text-amber-500" />
+                  <span>浅色</span>
+                </>
+              ) : (
+                <>
+                  <Moon className="w-3.5 h-3.5 text-sky-400" />
+                  <span>深色</span>
+                </>
+              )}
+            </button>
+
             {indexData && (
-              <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900 border border-amber-400/40">
+              <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900 border border-amber-400/40">
                 <Calendar className="w-3.5 h-3.5 text-amber-400" />
-                <span className="text-[11px] text-slate-400">月刊期数:</span>
                 <select
                   value={selectedMonth}
                   onChange={(e) => setSelectedMonth(e.target.value)}
@@ -219,7 +479,7 @@ export const App: React.FC = () => {
                 >
                   {indexData.availableMonths.map((m) => (
                     <option key={m.month} value={m.month} className="bg-slate-900 text-white">
-                      {m.label} ({m.totalCards}张)
+                      {m.label} ({m.totalCards}卡)
                     </option>
                   ))}
                 </select>
@@ -229,65 +489,149 @@ export const App: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowPipelineModal(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-slate-300 transition-colors cursor-pointer"
-              title="查看每月自动生成与部署说明"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-slate-300 transition-colors cursor-pointer"
+              title="查看数据自动同步与部署说明"
             >
               <Terminal className="w-3.5 h-3.5 text-sky-400" />
-              月度更新管线
+              数据管线
             </button>
           </div>
         </div>
       </header>
 
-      {/* Sub-Header Dataset KPI Strip */}
+      {/* Global Top Horizontal Live & Upcoming Match Ticker (对标 500.com 顶部滚动赛事条) */}
+      {mergedHub && (
+        <LiveMatchTicker
+          matches={mergedHub.matches}
+          pinnedIds={pinnedIdSet}
+          scoreChangedIds={scoreChangedIds}
+          referenceDateBj={referenceDateBj}
+          onSelectMatch={(m) => setActiveMatchId(m.id)}
+        />
+      )}
+
+      {/* Sub-Header Dataset & Weekly Intel KPI Strip */}
       {currentDataset && (
         <div className="border-b border-slate-800/70 bg-slate-950/50">
-          <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+          <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <span>
-                当前期数: <strong className="text-amber-300">{currentDataset.month}</strong> (
-                {currentDataset.season} 赛季)
+                角色卡期数: <strong className="text-amber-300">{currentDataset.month}</strong> (
+                {currentDataset.season})
+              </span>
+              {mergedHub && (
+                <span>
+                  收录赛事: <strong className="text-white">{mergedHub.totalMatches}</strong> 场 (待赛{' '}
+                  <strong className="text-emerald-400">{mergedHub.upcomingCount}</strong> · 完场{' '}
+                  <strong className="text-slate-200">{mergedHub.completedCount}</strong>)
+                </span>
+              )}
+              <span>
+                96队动态卡: <strong className="text-white">{currentDataset.totalPlayers}</strong> 球员 +{' '}
+                <strong className="text-white">{currentDataset.totalCoaches}</strong> 主帅
               </span>
               <span>
-                覆盖球队: <strong className="text-white">{currentDataset.totalClubs}</strong> 支五大联赛俱乐部
+                POTM: <strong className="text-fuchsia-300">{statsSummary.potm}</strong> · TOTW:{' '}
+                <strong className="text-amber-300">{statsSummary.totw}</strong> · 本月涨分:{' '}
+                <strong className="text-emerald-400">{statsSummary.risers}</strong>
               </span>
-              <span>
-                球员卡: <strong className="text-white">{currentDataset.totalPlayers}</strong> 张
-              </span>
-              <span>
-                主教练卡: <strong className="text-white">{currentDataset.totalCoaches}</strong> 张
-              </span>
-              <span>
-                月度最佳 POTM: <strong className="text-fuchsia-300">{statsSummary.potm}</strong> 张 ·
-                黑卡 TOTW: <strong className="text-amber-300">{statsSummary.totw}</strong> 张 ·
-                本月涨分: <strong className="text-emerald-400">{statsSummary.risers}</strong> 人
-              </span>
+              {currentDataset.weeklyIntel && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('weekly')}
+                  className="hover:underline cursor-pointer text-left"
+                  title="点击进入每周伤停、红黄牌禁赛与队内更衣室矛盾情报中心"
+                >
+                  周报伤停:{' '}
+                  <strong className="text-rose-300">
+                    {currentDataset.weeklyIntel.totalInjured}伤 /{' '}
+                    {currentDataset.weeklyIntel.totalSuspended}停 /{' '}
+                    {currentDataset.weeklyIntel.totalYellowWarning}黄牌预警
+                  </strong>
+                  {' · '}更衣室风波:{' '}
+                  <strong className="text-orange-300">
+                    {currentDataset.weeklyIntel.conflictClubsCount}队
+                  </strong>
+                </button>
+              )}
             </div>
-            <span className="text-[11px] text-slate-500">
-              点击任意角色卡片可查看历史月份能力曲线并导出高清 PNG
+            <span className="text-slate-500 hidden md:inline">
+              点击任意场次「析」查看双队 11v11 首发对位与欧亚盘路 · 点击球员直达高清 FIFA 卡面
             </span>
           </div>
         </div>
       )}
 
-      {/* Main Workspace Container */}
-      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6">
+      {/* Main Portal Workspace */}
+      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-5">
         {loading && !currentDataset ? (
           <div className="flex flex-col items-center justify-center py-28 gap-3">
             <Loader2 className="w-9 h-9 text-amber-400 animate-spin" />
             <p className="text-sm font-semibold text-slate-300">
-              正在加载欧洲五大联赛月度角色卡数据库...
+              正在加载五大联赛赛事指数门户与 FIFA 动态角色卡库...
             </p>
           </div>
         ) : error ? (
           <div className="rounded-2xl bg-rose-950/30 border border-rose-500/40 p-8 text-center space-y-2">
             <p className="text-rose-300 font-bold">{error}</p>
             <p className="text-xs text-slate-400">
-              请先在项目根目录运行 <code>pnpm run generate:month</code> 生成月度角色卡数据。
+              请先在项目根目录运行 <code>pnpm run generate:all</code> 生成月度角色卡与赛事资料库数据。
             </p>
           </div>
         ) : currentDataset ? (
           <>
+            {activeTab === 'matches' && mergedHub && (
+              <MatchCenterView
+                hub={mergedHub}
+                clubs={currentDataset.clubs}
+                referenceDateBj={referenceDateBj}
+                pinnedIds={pinnedIdSet}
+                favoriteClubIds={favoriteClubIdSet}
+                simSelections={simSelections}
+                scoreChangedIds={scoreChangedIds}
+                liveStatus={liveStatus}
+                onRefreshLive={handleRefreshLiveScores}
+                onToggleAutoRefresh={() =>
+                  setLiveStatus((prev) => ({ ...prev, autoRefresh: !prev.autoRefresh }))
+                }
+                onTogglePin={togglePinnedMatch}
+                onToggleSimOutcome={handleToggleSimOutcome}
+                onSelectMatch={(m) => setActiveMatchId(m.id)}
+                onJumpToLeague={handleJumpToLeague}
+                onJumpToClub={handleJumpToClub}
+                onJumpToSimulator={handleJumpToSimulator}
+              />
+            )}
+
+            {activeTab === 'leagues' && mergedHub && (
+              <LeagueDatabaseView
+                hub={mergedHub}
+                initialLeagueId={targetLeagueId}
+                cards={currentDataset.cards}
+                favoriteClubIds={favoriteClubIdSet}
+                onToggleFavoriteClub={toggleFavoriteClub}
+                onSelectMatch={(m) => setActiveMatchId(m.id)}
+                onSelectCard={setActiveCard}
+                onJumpToClub={handleJumpToClub}
+              />
+            )}
+
+            {activeTab === 'simulator' && mergedHub && (
+              <PredictionSimulatorView
+                hub={mergedHub}
+                initialSubTab={simulatorSubTab}
+                simSelections={simSelections}
+                savedSlips={prefs.savedSlips}
+                onToggleSimOutcome={handleToggleSimOutcome}
+                onToggleSimBanker={handleToggleSimBanker}
+                onImportSelections={handleImportSimSelections}
+                onClearSimSelections={() => setSimSelections({})}
+                onSaveSlip={saveSimSlip}
+                onDeleteSlip={deleteSimSlip}
+                onSelectMatch={(m) => setActiveMatchId(m.id)}
+              />
+            )}
+
             {activeTab === 'explorer' && (
               <DatabaseExplorerView
                 cards={currentDataset.cards}
@@ -296,6 +640,20 @@ export const App: React.FC = () => {
                 onSelectCard={setActiveCard}
                 onCompareToggle={handleCompareToggle}
                 comparedIds={comparedIdSet}
+                favoriteCardIds={favoriteCardIdSet}
+              />
+            )}
+
+            {activeTab === 'weekly' && (
+              <WeeklyIntelView
+                weeklyMeta={currentDataset.weeklyIntel}
+                cards={currentDataset.cards}
+                clubs={currentDataset.clubs}
+                leagues={currentDataset.leagues}
+                onSelectCard={setActiveCard}
+                onCompareToggle={handleCompareToggle}
+                comparedIds={comparedIdSet}
+                onJumpToClub={handleJumpToClub}
               />
             )}
 
@@ -319,6 +677,10 @@ export const App: React.FC = () => {
                 onSelectCard={setActiveCard}
                 onCompareToggle={handleCompareToggle}
                 comparedIds={comparedIdSet}
+                favoriteClubIds={favoriteClubIdSet}
+                onToggleFavoriteClub={toggleFavoriteClub}
+                matches={mergedMatches}
+                onSelectMatch={(m) => setActiveMatchId(m.id)}
               />
             )}
 
@@ -338,6 +700,34 @@ export const App: React.FC = () => {
           </>
         ) : null}
       </main>
+
+      {/* Portal Directory & Compliance Footer */}
+      <ComplianceFooter onNavigateTab={(tab) => setActiveTab(tab as ActiveTab)} />
+
+      {/* Floating 3/1/0 Bet-Slip Summary Dock (when selections exist outside simulator tab) */}
+      {activeSimCount > 0 && activeTab !== 'simulator' && (
+        <div className="fixed bottom-5 left-5 z-40 flex items-center gap-3 px-4 py-3 rounded-2xl bg-slate-900/95 backdrop-blur-md border border-emerald-400/50 shadow-[0_12px_36px_rgba(0,0,0,0.65)]">
+          <div className="text-xs text-slate-200">
+            模拟选号单已选 <strong className="text-amber-300 font-fut text-base">{activeSimCount}</strong> 场
+          </div>
+          <button
+            type="button"
+            onClick={() => handleJumpToSimulator('slip')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold cursor-pointer"
+          >
+            <Calculator className="w-3.5 h-3.5" />
+            计算过关组合
+          </button>
+          <button
+            type="button"
+            onClick={() => setSimSelections({})}
+            className="p-1 text-slate-400 hover:text-rose-400 cursor-pointer"
+            title="清空已选场次"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Floating PK Comparison Dock (when not on PK tab) */}
       {comparedCards.length > 0 && activeTab !== 'pk' && (
@@ -374,16 +764,42 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* Card Detail & HD PNG Export Modal */}
+      {/* Single-Match Deep Tactical, H2H, Handicap & Odds Modal */}
+      {currentDataset && (
+        <MatchAnalysisModal
+          match={activeMatch}
+          allMatches={mergedMatches}
+          leagueHub={activeMatch && mergedHub ? mergedHub.leagueHubs[activeMatch.leagueId] : undefined}
+          clubs={currentDataset.clubs}
+          cards={currentDataset.cards}
+          isPinned={activeMatch ? pinnedIdSet.has(activeMatch.id) : false}
+          selectedSimOutcomes={activeMatch ? simSelections[activeMatch.id]?.outcomes || [] : []}
+          onClose={() => setActiveMatchId(null)}
+          onTogglePin={togglePinnedMatch}
+          onToggleSimOutcome={handleToggleSimOutcome}
+          onSelectCard={(c) => setActiveCard(c)}
+          onJumpToClub={handleJumpToClub}
+          onSendToPk={(list) => {
+            setComparedIds(list.slice(0, 3).map((c) => c.id));
+            setActiveTab('pk');
+          }}
+        />
+      )}
+
+      {/* FIFA Card Detail & HD PNG Export Modal (rendered after MatchAnalysisModal so z-index stacks cleanly on top!) */}
       <CardDetailModal
         card={activeCard}
         onClose={() => setActiveCard(null)}
         onCompareToggle={(c) => handleCompareToggle(c)}
         isCompared={activeCard ? comparedIdSet.has(activeCard.id) : false}
+        isFavorite={activeCard ? favoriteCardIdSet.has(activeCard.id) : false}
+        onToggleFavorite={toggleFavoriteCard}
+        nextClubMatch={activeCardNextMatch}
+        onSelectMatch={(m) => setActiveMatchId(m.id)}
         onSelectClub={handleJumpToClub}
       />
 
-      {/* Monthly Pipeline Info Modal */}
+      {/* Pipeline Info Modal */}
       {showPipelineModal && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
@@ -396,7 +812,7 @@ export const App: React.FC = () => {
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div className="flex items-center gap-2">
                 <Info className="w-5 h-5 text-sky-400" />
-                <h3 className="text-base font-bold text-white">每月自动采集与角色卡更新指南</h3>
+                <h3 className="text-base font-bold text-white">赛事比分、盘路指数与角色卡更新指南</h3>
               </div>
               <button
                 type="button"
@@ -409,22 +825,23 @@ export const App: React.FC = () => {
 
             <div className="space-y-3 text-xs text-slate-300 leading-relaxed">
               <p>
-                本项目内置 Python 月度自动化采集与 FIFA 评分引擎，直连{' '}
-                <strong className="text-amber-300">EA Sports FC 官方评分底盘</strong> 与{' '}
-                <strong className="text-sky-300">ESPN 五大联赛实时赛事接口</strong>：
+                本项目内置双引擎数据管线，自动融合{' '}
+                <strong className="text-amber-300">EA Sports FC 官方评分底盘</strong>、
+                <strong className="text-sky-300">ESPN 五大联赛赛果/赛程/国际盘口</strong> 与{' '}
+                <strong className="text-rose-300">每周伤停红黄牌情报</strong>：
               </p>
 
               <div className="rounded-xl bg-slate-950 border border-slate-800 p-3 font-mono text-[11px] space-y-1.5 text-emerald-300">
-                <div className="text-slate-400"># 1. 一键生成/刷新当月最新角色卡（支持 Windows 双击 update-monthly.bat）</div>
-                <div>pnpm run generate:month -- --refresh</div>
-                <div className="text-slate-400 pt-1"># 2. 指定生成某个月份（自动继承历史月份涨跌曲线）</div>
-                <div>python pipeline/generate_monthly_cards.py --month 2027-01 --refresh</div>
-                <div className="text-slate-400 pt-1"># 3. 构建静态网页（可直接部署至 Vercel 或 GitHub Pages）</div>
+                <div className="text-slate-400"># 1. 每周抓取球员伤病、红黄牌禁赛与队内更衣室矛盾（或双击 update-weekly.bat）</div>
+                <div>pnpm run sync:weekly</div>
+                <div className="text-slate-400 pt-1"># 2. 一键全量同步角色卡 + 赛事盘路与AI预测库（或双击 update-monthly.bat）</div>
+                <div>pnpm run generate:all</div>
+                <div className="text-slate-400 pt-1"># 3. 构建纯静态网页（支持部署至 Vercel 或 GitHub Pages）</div>
                 <div>pnpm run build</div>
               </div>
 
               <p className="text-slate-400">
-                此外，工程已内置 <code>.github/workflows/monthly-cards.yml</code> 定时工作流：推送到 GitHub 后，每月 1 日会自动抓取上月五大联赛完整赛果、生成新月刊 JSON 并自动发布最新网页。
+                在网页端「赛事比分」大厅也可随时点击 <strong>刷新即时比分</strong>（或开启 60 秒自动刷新），前端会直连 ESPN 公开接口实时合并当日进行中比分与最新赔率。
               </p>
             </div>
           </div>
