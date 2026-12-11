@@ -345,16 +345,16 @@ export const App: React.FC = () => {
 
   return (
     <div className="min-h-screen flex flex-col">
-      {/* Sticky Top Portal Header */}
+      {/* Sticky Top Portal Header (Two-Tier Portal Bar: Brand/Utilities + Full-Width Menu without Scrollbar) */}
       <header className="sticky top-0 z-40 bg-[#070b14]/95 backdrop-blur-xl border-b border-slate-800/90">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-2.5 flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
-          {/* Brand Logo */}
-          <div className="flex items-center justify-between">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-2.5 space-y-2">
+          {/* Row 1: Brand Logo & Right Utility Controls */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div
               onClick={() => setActiveTab('matches')}
               className="flex items-center gap-3 cursor-pointer"
             >
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-300 via-amber-500 to-yellow-700 flex items-center justify-center shadow-[0_0_20px_rgba(250,204,21,0.35)]">
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-300 via-amber-500 to-yellow-700 flex items-center justify-center shadow-[0_0_20px_rgba(250,204,21,0.35)] shrink-0">
                 <Trophy className="w-5 h-5 text-slate-950 stroke-[2.5]" />
               </div>
               <div>
@@ -362,7 +362,7 @@ export const App: React.FC = () => {
                   <span className="font-fut text-lg sm:text-xl font-bold tracking-wider text-white">
                     EURO FUT <span className="text-amber-400">MASTER</span>
                   </span>
-                  <span className="hidden sm:inline-block px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/30 text-[10px] font-bold text-amber-300">
+                  <span className="hidden md:inline-block px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/30 text-[10px] font-bold text-amber-300">
                     赛事比分 · 盘路指数 · FIFA卡门户
                   </span>
                 </div>
@@ -372,44 +372,62 @@ export const App: React.FC = () => {
               </div>
             </div>
 
-            {/* Mobile Theme Toggle & Month Switcher */}
-            <div className="flex xl:hidden items-center gap-1.5">
+            {/* Unified Right Utility Controls (Theme Switcher + Month Selector + Pipeline Info) */}
+            <div className="flex items-center gap-1.5 sm:gap-2">
               <button
                 type="button"
                 onClick={toggleThemeMode}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer"
-                title={prefs.themeMode === 'light' ? '切换至深色模式' : '切换至浅色模式'}
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 transition-colors cursor-pointer"
+                title={
+                  prefs.themeMode === 'light'
+                    ? '当前为浅色模式，点击切换至深色模式'
+                    : '当前为深色模式，点击切换至浅色模式'
+                }
               >
                 {prefs.themeMode === 'light' ? (
                   <>
-                    <Moon className="w-3.5 h-3.5 text-slate-500" />
-                    <span>深色</span>
+                    <Sun className="w-3.5 h-3.5 text-amber-500" />
+                    <span>浅色</span>
                   </>
                 ) : (
                   <>
-                    <Sun className="w-3.5 h-3.5 text-amber-400" />
-                    <span>浅色</span>
+                    <Moon className="w-3.5 h-3.5 text-sky-400" />
+                    <span>深色</span>
                   </>
                 )}
               </button>
+
               {indexData && (
-                <select
-                  value={selectedMonth}
-                  onChange={(e) => setSelectedMonth(e.target.value)}
-                  className="px-2.5 py-1.5 rounded-xl bg-slate-900 border border-amber-400/50 text-xs font-bold text-amber-300"
-                >
-                  {indexData.availableMonths.map((m) => (
-                    <option key={m.month} value={m.month}>
-                      {m.label}
-                    </option>
-                  ))}
-                </select>
+                <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900 border border-amber-400/40">
+                  <Calendar className="w-3.5 h-3.5 text-amber-400 hidden sm:block" />
+                  <select
+                    value={selectedMonth}
+                    onChange={(e) => setSelectedMonth(e.target.value)}
+                    className="bg-transparent text-xs font-extrabold text-amber-300 focus:outline-none cursor-pointer"
+                  >
+                    {indexData.availableMonths.map((m) => (
+                      <option key={m.month} value={m.month} className="bg-slate-900 text-white">
+                        {m.label} ({m.totalCards}卡)
+                      </option>
+                    ))}
+                  </select>
+                </div>
               )}
+
+              <button
+                type="button"
+                onClick={() => setShowPipelineModal(true)}
+                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-slate-300 transition-colors cursor-pointer"
+                title="查看数据自动同步与部署说明"
+              >
+                <Terminal className="w-3.5 h-3.5 text-sky-400" />
+                数据管线
+              </button>
             </div>
           </div>
 
-          {/* 7-Module Portal Navigation Bar */}
-          <nav className="flex items-center gap-1.5 overflow-x-auto pb-1 xl:pb-0">
+          {/* Row 2: Full-Width 8-Module Primary Navigation Bar (Wraps cleanly on small screens, zero scrollbar) */}
+          <nav className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-slate-800/60">
             {[
               { id: 'matches', label: '赛事比分', icon: Radio },
               { id: 'leagues', label: '联赛资料库', icon: BarChart3 },
@@ -435,9 +453,9 @@ export const App: React.FC = () => {
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id as ActiveTab)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
                     isAct
-                      ? 'bg-amber-400 text-slate-950 shadow-[0_4px_16px_rgba(250,204,21,0.3)]'
+                      ? 'bg-amber-400 text-slate-950 shadow-[0_4px_14px_rgba(245,158,11,0.28)]'
                       : 'bg-slate-900/90 text-slate-300 border border-slate-800 hover:border-slate-700 hover:text-white'
                   }`}
                 >
@@ -447,55 +465,6 @@ export const App: React.FC = () => {
               );
             })}
           </nav>
-
-          {/* Right Theme Switcher, Month Switcher & Pipeline Modal Trigger */}
-          <div className="hidden xl:flex items-center gap-2">
-            <button
-              type="button"
-              onClick={toggleThemeMode}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 transition-colors cursor-pointer"
-              title={prefs.themeMode === 'light' ? '当前为浅色模式，点击切换至深色模式' : '当前为深色模式，点击切换至浅色模式'}
-            >
-              {prefs.themeMode === 'light' ? (
-                <>
-                  <Sun className="w-3.5 h-3.5 text-amber-500" />
-                  <span>浅色</span>
-                </>
-              ) : (
-                <>
-                  <Moon className="w-3.5 h-3.5 text-sky-400" />
-                  <span>深色</span>
-                </>
-              )}
-            </button>
-
-            {indexData && (
-              <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900 border border-amber-400/40">
-                <Calendar className="w-3.5 h-3.5 text-amber-400" />
-                <select
-                  value={selectedMonth}
-                  onChange={(e) => setSelectedMonth(e.target.value)}
-                  className="bg-transparent text-xs font-extrabold text-amber-300 focus:outline-none cursor-pointer"
-                >
-                  {indexData.availableMonths.map((m) => (
-                    <option key={m.month} value={m.month} className="bg-slate-900 text-white">
-                      {m.label} ({m.totalCards}卡)
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setShowPipelineModal(true)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-slate-300 transition-colors cursor-pointer"
-              title="查看数据自动同步与部署说明"
-            >
-              <Terminal className="w-3.5 h-3.5 text-sky-400" />
-              数据管线
-            </button>
-          </div>
         </div>
       </header>
 

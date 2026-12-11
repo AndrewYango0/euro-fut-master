@@ -375,7 +375,7 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
 
           {/* Sub-Navigation Tabs (对标 odds.500.com 多维分析导航) */}
           <div className="flex flex-wrap items-center justify-between gap-2 mt-4 pt-3 border-t border-slate-800/80">
-            <div className="flex items-center gap-1.5 overflow-x-auto">
+            <div className="flex flex-wrap items-center gap-1.5">
               {[
                 { id: 'lineup', label: '11v11 阵容战术对位', icon: Compass },
                 { id: 'h2h', label: '积分交锋 & 近期盘路', icon: Users },
