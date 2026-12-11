@@ -46,6 +46,20 @@ CACHE_DIR = SCRIPT_DIR / "cache"
 OUTPUT_DIR = PROJECT_ROOT / "public" / "data"
 MONTHS_DIR = OUTPUT_DIR / "months"
 COACHES_FILE = SCRIPT_DIR / "coaches_registry.json"
+PORTRAITS_FILE = SCRIPT_DIR / "portraits_registry.json"
+
+
+def load_portraits_registry() -> dict[str, dict[str, str]]:
+    if PORTRAITS_FILE.exists():
+        try:
+            data = json.loads(PORTRAITS_FILE.read_text(encoding="utf-8"))
+            return {
+                "coaches": dict(data.get("coaches") or {}),
+                "players": dict(data.get("players") or {}),
+            }
+        except Exception:
+            pass
+    return {"coaches": {}, "players": {}}
 
 
 def resolve_player_name_zh(full_name: str, short_name: str) -> str:
@@ -425,9 +439,28 @@ class PlayerMatcher:
             if p["teamZh"]:
                 self.by_team_zh[p["teamZh"]].append(p)
 
-    def match(self, full_name: str, last_name: str, birth_year: int, club_zh: str, espn_pos_abbr: str) -> dict[str, Any] | None:
+    def match(
+        self,
+        full_name: str,
+        short_name: str,
+        last_name: str,
+        birth_year: int,
+        club_zh: str,
+        espn_pos_abbr: str,
+    ) -> dict[str, Any] | None:
         nk = norm_text(full_name)
+        sk = norm_text(short_name)
+        # Strip leading single-letter initial like "m salah" -> "salah"
+        sk_clean = re.sub(r"^[a-z]\s+", "", sk).strip()
+
         candidates = list(self.by_norm_name.get(nk, []))
+        if not candidates and sk:
+            for cand in self.by_norm_name.get(sk, []) + self.by_norm_name.get(sk_clean, []):
+                if (club_zh and cand["teamZh"] and (club_zh in cand["teamZh"] or cand["teamZh"] in club_zh)) or (
+                    birth_year and cand["birthYear"] and abs(cand["birthYear"] - birth_year) <= 1
+                ):
+                    if cand not in candidates:
+                        candidates.append(cand)
 
         if not candidates and last_name:
             ln = norm_text(last_name)
@@ -437,6 +470,23 @@ class PlayerMatcher:
                     cf = norm_text(cand["firstName"])
                     if not first_tok or not cf or cf.startswith(first_tok[:2]) or first_tok.startswith(cf[:2]):
                         candidates.append(cand)
+
+        # Club-scoped token + birth year match for multi-surname Spanish/Portuguese/Brazilian names
+        if not candidates and club_zh and club_zh in self.by_team_zh:
+            tokens = {t for t in nk.split() if len(t) >= 4}
+            for cand in self.by_team_zh[club_zh]:
+                cand_tokens = {
+                    t
+                    for t in (
+                        norm_text(cand["fullName"]).split()
+                        + norm_text(cand["commonName"]).split()
+                    )
+                    if len(t) >= 4
+                }
+                if tokens & cand_tokens and (
+                    not birth_year or not cand["birthYear"] or abs(cand["birthYear"] - birth_year) <= 1
+                ):
+                    candidates.append(cand)
 
         if not candidates:
             return None
@@ -864,6 +914,7 @@ def generate_months(
     refresh_ea: bool = False,
 ) -> None:
     coaches_reg: dict[str, Any] = json.loads(COACHES_FILE.read_text(encoding="utf-8"))
+    portraits_reg = load_portraits_registry()
     ea_db = load_ea_fc_index(refresh=refresh_ea or is_ea_baseline_stale(90))
     matcher = PlayerMatcher(ea_db["players"])
     transfer_roster_refresh = is_transfer_window_roster_stale()
@@ -973,13 +1024,18 @@ def generate_months(
                     nat_code = (ath.get("citizenshipCountry") or {}).get("abbreviation") or citizenship[:3].upper()
                     espn_flag = (ath.get("flag") or {}).get("href") or ""
 
-                    ea_match = matcher.match(full_name, last_name, byear, c_zh, pos_abbr)
+                    ea_match = matcher.match(full_name, short_name, last_name, byear, c_zh, pos_abbr)
+                    tm_player_avatar = (
+                        portraits_reg["players"].get(norm_text(full_name))
+                        or portraits_reg["players"].get(f"{cid}:{norm_text(full_name)}")
+                        or ""
+                    )
                     if ea_match:
                         pos = ea_match["pos"]
                         is_gk = ea_match["isGK"]
                         base_ovr = ea_match["ovr"]
                         base_six = list(ea_match["six"])
-                        avatar_url = ea_match["avatarUrl"]
+                        avatar_url = ea_match["avatarUrl"] or tm_player_avatar
                         flag_url = espn_flag or ea_match["flagUrl"]
                         nat_zh = ea_match["natZh"] or COUNTRY_ZH_FALLBACK.get(citizenship, citizenship)
                         play_styles = list(ea_match["playStyles"])
@@ -990,7 +1046,7 @@ def generate_months(
                         pos = infer_fallback_position(pos_abbr, f"{cid}_{aid}_{full_name}")
                         is_gk = pos == "GK"
                         base_ovr, base_six = synthesize_ea_baseline(pos, age, club_tier_ovr, f"{cid}_{aid}_{full_name}")
-                        avatar_url = ""
+                        avatar_url = tm_player_avatar
                         flag_url = espn_flag
                         nat_zh = COUNTRY_ZH_FALLBACK.get(citizenship, citizenship)
                         play_styles = []
@@ -1314,7 +1370,7 @@ def generate_months(
                     "nationality": reg.get("nationality") or "欧洲",
                     "nationalityCode": reg.get("nationalityCode") or "EUR",
                     "flagUrl": coach_flag,
-                    "avatarUrl": "",
+                    "avatarUrl": reg.get("avatarUrl") or portraits_reg["coaches"].get(coach_en) or portraits_reg["coaches"].get(norm_text(coach_en)) or "",
                     "age": int(reg.get("age") or 48),
                     "position": "MGR",
                     "positionGroup": "COACH",

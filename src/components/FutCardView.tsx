@@ -1,8 +1,23 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Shield, Sparkles, TrendingDown, TrendingUp } from 'lucide-react';
 import { FutCard } from '../types/football';
 import { getAttributeLabels, RARITY_THEMES } from '../utils/cardTheme';
 import { getCardNameParts } from '../utils/nameFormat';
+
+/** Ensures white/very-light club kit colors (e.g. Tottenham/Real Madrid #ffffff) never render white-on-white */
+function getSafeKitColor(hex?: string): string {
+  const clean = (hex || '').replace('#', '').trim();
+  if (clean.length === 6) {
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    if (lum > 0.72) {
+      return '#13223b';
+    }
+  }
+  return hex || '#1e293b';
+}
 
 interface FutCardViewProps {
   card: FutCard;
@@ -26,6 +41,15 @@ export const FutCardView: React.FC<FutCardViewProps> = ({
   const [imgFailed, setImgFailed] = useState(false);
   const [clubFailed, setClubFailed] = useState(false);
   const [flagFailed, setFlagFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+    setClubFailed(false);
+    setFlagFailed(false);
+  }, [card.id, card.avatarUrl]);
+
+  const safeKitBg = getSafeKitColor(card.clubColor);
+  const isPngCutout = Boolean(card.avatarUrl && /\.png(\?|$)/i.test(card.avatarUrl));
 
   const theme = RARITY_THEMES[card.rarity] || RARITY_THEMES.gold_common;
   const attrLabels = getAttributeLabels(card);
@@ -155,15 +179,30 @@ export const FutCardView: React.FC<FutCardViewProps> = ({
                 <img
                   src={card.avatarUrl}
                   alt={card.name}
+                  referrerPolicy="no-referrer"
+                  loading="lazy"
                   onError={() => setImgFailed(true)}
-                  className="w-14 h-14 object-cover object-top drop-shadow-[0_4px_6px_rgba(0,0,0,0.45)]"
+                  className={
+                    isPngCutout
+                      ? 'w-14 h-14 object-cover object-top drop-shadow-[0_4px_6px_rgba(0,0,0,0.45)]'
+                      : 'w-12 h-13 rounded-t-full rounded-b-lg object-cover object-top border border-white/40 shadow-md'
+                  }
                 />
               ) : (
                 <div
-                  className="w-11 h-11 rounded-full flex items-center justify-center font-fut text-sm font-bold shadow-inner border border-white/25"
-                  style={{ backgroundColor: card.clubColor || '#1e293b', color: '#fff' }}
+                  className="w-11 h-12 rounded-t-full rounded-b-lg flex flex-col items-center justify-end pb-1 font-fut text-xs font-bold shadow-inner border border-white/30 relative overflow-hidden"
+                  style={{ backgroundColor: safeKitBg, color: '#fff' }}
                 >
-                  {initials || 'FC'}
+                  <svg
+                    viewBox="0 0 64 64"
+                    className="absolute inset-0 w-full h-full opacity-35"
+                  >
+                    <circle cx="32" cy="21" r="11" fill="#ffffff" />
+                    <path d="M10 62 C12 42, 52 42, 54 62 Z" fill="#ffffff" />
+                  </svg>
+                  <span className="relative z-10 drop-shadow">
+                    {card.jersey ? `#${card.jersey}` : initials || 'FC'}
+                  </span>
                 </div>
               )}
             </div>
@@ -412,36 +451,59 @@ export const FutCardView: React.FC<FutCardViewProps> = ({
               )}
 
             {!imgFailed && card.avatarUrl ? (
-              <img
-                src={card.avatarUrl}
-                alt={card.name}
-                crossOrigin="anonymous"
-                onError={() => setImgFailed(true)}
-                className={`${
-                  isLg ? 'w-[168px] h-[168px]' : 'w-[120px] h-[120px]'
-                } object-contain object-bottom drop-shadow-[0_10px_12px_rgba(0,0,0,0.48)] transition-transform duration-300 group-hover:scale-105`}
-              />
+              isPngCutout ? (
+                <img
+                  src={card.avatarUrl}
+                  alt={card.name}
+                  referrerPolicy="no-referrer"
+                  loading="lazy"
+                  onError={() => setImgFailed(true)}
+                  className={`${
+                    isLg ? 'w-[168px] h-[168px]' : 'w-[120px] h-[120px]'
+                  } object-contain object-bottom drop-shadow-[0_10px_12px_rgba(0,0,0,0.48)] transition-transform duration-300 group-hover:scale-105`}
+                />
+              ) : (
+                <div
+                  className={`${
+                    isLg ? 'w-[126px] h-[150px] mb-1' : 'w-[92px] h-[110px] mb-0.5'
+                  } rounded-t-full rounded-b-2xl overflow-hidden border-2 border-white/45 shadow-[0_10px_18px_rgba(0,0,0,0.45)] bg-slate-900/40 shrink-0`}
+                >
+                  <img
+                    src={card.avatarUrl}
+                    alt={card.name}
+                    referrerPolicy="no-referrer"
+                    loading="lazy"
+                    onError={() => setImgFailed(true)}
+                    className="w-full h-full object-cover object-top transition-transform duration-300 group-hover:scale-105"
+                  />
+                </div>
+              )
             ) : (
-              /* Stylized Kit / Tactical Suit Monogram Avatar when cutout unavailable */
+              /* High-Contrast FIFA Bust Silhouette when no official photo exists (e.g. U18 debutant) */
               <div className="relative flex flex-col items-center justify-end pb-1">
                 <div
                   className={`${
-                    isLg ? 'w-28 h-28' : 'w-20 h-20'
-                  } rounded-full flex flex-col items-center justify-center border-2 border-white/30 shadow-xl relative overflow-hidden`}
+                    isLg ? 'w-[122px] h-[144px]' : 'w-[90px] h-[106px]'
+                  } rounded-t-full rounded-b-2xl flex flex-col items-center justify-end pb-2 border-2 border-white/35 shadow-xl relative overflow-hidden`}
                   style={{
-                    background: `radial-gradient(circle at 30% 25%, rgba(255,255,255,0.28), transparent 60%), ${
-                      card.clubColor || '#1e293b'
-                    }`,
+                    background: `radial-gradient(circle at 32% 22%, rgba(255,255,255,0.22), transparent 60%), ${safeKitBg}`,
                   }}
                 >
+                  <svg
+                    viewBox="0 0 100 115"
+                    className="absolute inset-0 w-full h-full opacity-30"
+                  >
+                    <circle cx="50" cy="36" r="18" fill="#ffffff" />
+                    <path d="M14 115 C18 76, 82 76, 86 115 Z" fill="#ffffff" />
+                  </svg>
                   <span
-                    className={`font-fut font-bold text-white drop-shadow ${
-                      isLg ? 'text-3xl' : 'text-xl'
+                    className={`relative z-10 font-fut font-bold text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.7)] ${
+                      isLg ? 'text-2xl' : 'text-lg'
                     }`}
                   >
-                    {card.role === 'coach' ? '战术' : card.jersey ? `#${card.jersey}` : initials}
+                    {card.role === 'coach' ? 'MGR' : card.jersey ? `#${card.jersey}` : initials}
                   </span>
-                  <span className="text-[9px] font-fut-cond uppercase tracking-widest text-white/85">
+                  <span className="relative z-10 text-[9px] font-fut-cond uppercase tracking-widest text-white/90 drop-shadow">
                     {card.role === 'coach' ? card.formation || 'COACH' : initials}
                   </span>
                 </div>
