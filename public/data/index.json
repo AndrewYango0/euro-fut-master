@@ -1,23 +1,23 @@
 {
   "latestMonth": "2026-12",
-  "matchHubGeneratedAt": "2026-12-12T02:56:37.519117+00:00",
+  "matchHubGeneratedAt": "2026-12-12T15:00:17.203041+00:00",
   "availableMonths": [
     {
       "month": "2026-12",
       "label": "2026年12月刊",
-      "totalCards": 3101,
+      "totalCards": 3108,
       "potmCount": 10,
       "totwCount": 99,
-      "generatedAt": "2026-12-11T06:39:35.651978+00:00",
+      "generatedAt": "2026-12-12T15:00:13.157637+00:00",
       "weeklyIntel": {
-        "syncedAt": "2026-12-11T06:39:34.339838+00:00",
-        "weekLabel": "2026年第50周 (12.11 更新)",
-        "totalInjured": 247,
-        "totalDoubtful": 84,
-        "totalSuspended": 24,
-        "totalYellowWarning": 85,
-        "conflictClubsCount": 16,
-        "conflictItemsCount": 30,
+        "syncedAt": "2026-12-12T15:00:05.878268+00:00",
+        "weekLabel": "2026年第50周 (12.12 更新)",
+        "totalInjured": 62,
+        "totalDoubtful": 22,
+        "totalSuspended": 25,
+        "totalYellowWarning": 86,
+        "conflictClubsCount": 17,
+        "conflictItemsCount": 31,
         "sources": [
           "Transfermarkt 五大联赛实时伤病库",
           "ESPN 赛季全量红黄牌与停赛规则引擎",
@@ -54,5 +54,5 @@
       "weeklyIntel": null
     }
   ],
-  "aiReviewGeneratedAt": "2026-12-12T02:56:37.519117+00:00"
+  "aiReviewGeneratedAt": "2026-12-12T15:00:17.203041+00:00"
 }
