@@ -231,6 +231,7 @@ export interface DatasetIndex {
   latestMonth: string;
   matchHubGeneratedAt?: string | null;
   aiReviewGeneratedAt?: string | null;
+  teamFormationsGeneratedAt?: string | null;
   availableMonths: {
     month: string;
     label: string;
@@ -985,4 +986,234 @@ export interface MatchLineupBadgeInfo {
   homeOvrDelta: number;
   awayOvrDelta: number;
   fetchedAt: string;
+}
+
+/* ============================================================================
+ * Top-5 Leagues Team Common Formations & Real Season Playing Squad Types
+ * ========================================================================== */
+
+export type FormationStabilityLevel = 'locked' | 'dual' | 'flexible';
+
+export type PlayerUsageTier =
+  | 'iron_core'
+  | 'regular'
+  | 'rotation'
+  | 'impact_sub'
+  | 'fringe'
+  | 'unused';
+
+export interface FormationSlotPlayerSummary {
+  cardId: string | null;
+  espnId: string;
+  name: string;
+  nameZh: string;
+  jersey: string;
+  ovr: number | null;
+  position: string;
+  avatarUrl?: string | null;
+  startsInSlot: number;
+  totalStarts?: number;
+}
+
+export interface FormationPitchSlotData {
+  slotIndex: number;
+  role: string;
+  group: 'GK' | 'DEF' | 'MID' | 'FWD';
+  x: number;
+  y: number;
+  primaryPlayer: FormationSlotPlayerSummary;
+  backups: FormationSlotPlayerSummary[];
+}
+
+export interface ClubFormationStatItem {
+  formation: string;
+  backlineGroup: string;
+  count: number;
+  pct: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  winRatePct: number;
+  ppg: number;
+  goalsFor: number;
+  goalsAgainst: number;
+  avgGoalsFor: number;
+  avgGoalsAgainst: number;
+  lastUsedDate: string;
+  lineupSlots: FormationPitchSlotData[];
+}
+
+export interface PlayerRecentMatchTrail {
+  matchId: string;
+  dateBj?: string;
+  opponentZh?: string;
+  formation?: string;
+  status: 'start' | 'sub' | 'bench' | 'absent';
+  minutes: number;
+}
+
+export interface ClubPlayerUsageItem {
+  playerKey: string;
+  cardId: string | null;
+  espnId: string;
+  name: string;
+  nameZh: string;
+  jersey: string;
+  position: string;
+  positionGroup: PositionGroup;
+  ovr: number | null;
+  avatarUrl?: string | null;
+  playedPositions: string[];
+  appearances: number;
+  starts: number;
+  subIns: number;
+  unusedBench: number;
+  minutes: number;
+  avgMinutes: number;
+  startRatePct: number;
+  appearanceRatePct: number;
+  usageTier: PlayerUsageTier;
+  goals: number;
+  assists: number;
+  yellowCards: number;
+  redCards: number;
+  recent5: PlayerRecentMatchTrail[];
+}
+
+export interface ClubBriefStarterItem {
+  cardId: string | null;
+  nameZh: string;
+  jersey: string;
+  role: string;
+  group: string;
+  ovr: number | null;
+  starts: number;
+}
+
+export interface ClubBriefSubItem {
+  cardId: string | null;
+  nameZh: string;
+  jersey: string;
+  position: string;
+  ovr: number | null;
+  starts: number;
+  subIns: number;
+  appearances: number;
+  minutes: number;
+}
+
+export interface ClubFormationMatchLog {
+  matchId: string;
+  dateBj: string;
+  roundLabel: string;
+  isHome: boolean;
+  opponentClubId: string;
+  opponentNameZh: string;
+  opponentLogo?: string;
+  scoreText: string;
+  result: 'W' | 'D' | 'L';
+  formation: string;
+  starters: {
+    cardId: string | null;
+    nameZh: string;
+    jersey: string;
+    role: string;
+    subOutMin: number | null;
+    goals: number;
+  }[];
+  subsIn: {
+    cardId: string | null;
+    nameZh: string;
+    jersey: string;
+    position: string;
+    subInMin: number | null;
+    goals: number;
+  }[];
+}
+
+export interface ClubFormationProfile {
+  clubId: string;
+  leagueId: LeagueId;
+  leagueName: string;
+  clubName: string;
+  clubNameZh: string;
+  logo: string;
+  rank: number;
+  points: number;
+  played: number;
+  avgSquadOvr: number;
+  coachId: string;
+  coachName: string;
+  registeredFormation: string;
+  tacticalStyle: string;
+  matchesAnalyzed: number;
+  primaryFormation: string;
+  primaryFormationPct: number;
+  primaryFormationWinRatePct: number;
+  formationStability: FormationStabilityLevel;
+  backlineGroup: string;
+  distinctFormationsCount: number;
+  formations: ClubFormationStatItem[];
+  squadSummary: {
+    totalRosterPlayers: number;
+    totalUsedPlayers: number;
+    ironCoreCount: number;
+    regularCount: number;
+    rotationCount: number;
+    impactSubCount: number;
+    fringeCount: number;
+    unusedCount: number;
+    avgLineupChangesPerMatch: number;
+    mostUsedStartingXI: ClubBriefStarterItem[];
+    topSubs: ClubBriefSubItem[];
+  };
+  squadUsage: ClubPlayerUsageItem[];
+  recentMatches: ClubFormationMatchLog[];
+}
+
+export interface FormationRankingRow {
+  formation: string;
+  backlineGroup: string;
+  primaryClubCount: number;
+  matchDeployments: number;
+  deploymentPct: number;
+  winRatePct: number;
+  avgGoalsFor: number;
+}
+
+export interface LeagueFormationSummary {
+  leagueId: LeagueId;
+  leagueName: string;
+  clubCount: number;
+  matchesAnalyzed: number;
+  topFormation: string;
+  backlineBreakdown: {
+    fourBack: number;
+    threeBack: number;
+    fiveBack: number;
+  };
+  avgUsedPlayersPerClub: number;
+  formationRanking: FormationRankingRow[];
+}
+
+export interface TeamFormationsDataset {
+  generatedAt: string;
+  season: string;
+  basedOnCardMonth: string;
+  totalClubs: number;
+  totalMatchesAnalyzed: number;
+  totalTeamMatchSamples: number;
+  totalUniqueUsedPlayers: number;
+  globalSummary: {
+    topFormation: string;
+    backlineBreakdown: {
+      fourBack: number;
+      threeBack: number;
+      fiveBack: number;
+    };
+    avgUsedPlayersPerClub: number;
+    formationRanking: FormationRankingRow[];
+  };
+  leagueSummaries: LeagueFormationSummary[];
+  clubs: ClubFormationProfile[];
 }

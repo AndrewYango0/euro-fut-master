@@ -50,11 +50,11 @@ jobs:
           if git ls-remote --exit-code --heads origin data-live >/dev/null 2>&1; then
             echo "Syncing latest public/data snapshots from origin/data-live..."
             git fetch --depth=1 origin data-live
-            if git cat-file -e FETCH_HEAD:public/data/ai_review_ledger.json 2>/dev/null; then
+            if git cat-file -e FETCH_HEAD:public/data/ai_review_ledger.json 2>/dev/null && git cat-file -e FETCH_HEAD:public/data/team_formations.json 2>/dev/null; then
               rm -rf public/data
               git checkout FETCH_HEAD -- public/data
             else
-              echo "origin/data-live lacks ai_review_ledger.json; preserving new AI review snapshots from main."
+              echo "origin/data-live lacks latest derived snapshots; preserving new snapshots from main."
               git checkout FETCH_HEAD -- public/data/months 2>/dev/null || true
             fi
           else
@@ -89,10 +89,12 @@ jobs:
             case "$INPUT_TIER" in
               match_hub_daily)
                 python pipeline/generate_match_hub.py --refresh
+                python pipeline/generate_team_formations.py
                 ;;
               quarterly_ea)
                 python pipeline/generate_monthly_cards.py --auto-sync --refresh-ea
                 python pipeline/generate_match_hub.py --refresh
+                python pipeline/generate_team_formations.py
                 ;;
               monthly_cards)
                 if [ -n "$INPUT_MONTH" ]; then
@@ -101,23 +103,28 @@ jobs:
                   python pipeline/generate_monthly_cards.py --auto-sync
                 fi
                 python pipeline/generate_match_hub.py --refresh
+                python pipeline/generate_team_formations.py
                 ;;
               *)
                 python pipeline/generate_monthly_cards.py --weekly-sync
                 python pipeline/generate_match_hub.py --refresh
+                python pipeline/generate_team_formations.py
                 ;;
             esac
           elif [ "$CRON_EXPR" = "0 1 1 * *" ]; then
             echo "[L4+L5] Running Monthly POTM/OVR Settlement & Rollover..."
             python pipeline/generate_monthly_cards.py --auto-sync
             python pipeline/generate_match_hub.py --refresh
+            python pipeline/generate_team_formations.py
           elif [ "$CRON_EXPR" = "30 0 * * 2,6" ]; then
             echo "[L3+L4] Running Weekly Injuries, Suspensions, Conflict News & Form Sync..."
             python pipeline/generate_monthly_cards.py --weekly-sync
             python pipeline/generate_match_hub.py --refresh
+            python pipeline/generate_team_formations.py
           else
             echo "[L2] Running Daily Match Scores, Odds, Standings & Handicap Tables Sync..."
             python pipeline/generate_match_hub.py --refresh
+            python pipeline/generate_team_formations.py
           fi
 
       - name: Publish JSON snapshots to standalone data-live branch (zero frontend redeploy)
@@ -127,11 +134,11 @@ jobs:
             BRANCH_EXISTS=1
           fi
 
-          # On code push to main, only bootstrap/seed data-live if it does not exist or lacks ai_review_ledger.json
+          # On code push to main, only bootstrap/seed data-live if it does not exist or lacks derived snapshots
           NEEDS_REVIEW_SEED=0
           if [ "$BRANCH_EXISTS" = "1" ]; then
             git fetch --depth=1 origin data-live
-            if ! git cat-file -e FETCH_HEAD:public/data/ai_review_ledger.json 2>/dev/null; then
+            if ! git cat-file -e FETCH_HEAD:public/data/ai_review_ledger.json 2>/dev/null || ! git cat-file -e FETCH_HEAD:public/data/team_formations.json 2>/dev/null; then
               NEEDS_REVIEW_SEED=1
             fi
           fi

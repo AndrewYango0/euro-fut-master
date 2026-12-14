@@ -9,6 +9,7 @@ import {
   Database,
   GitCompare,
   Info,
+  Layers,
   Loader2,
   Moon,
   Radio,
@@ -32,6 +33,7 @@ import { MatchAnalysisModal } from './components/MatchAnalysisModal';
 import { MatchCenterView } from './components/MatchCenterView';
 import { PredictionSimulatorView } from './components/PredictionSimulatorView';
 import { TacticalBoardView } from './components/TacticalBoardView';
+import { TeamFormationsView } from './components/TeamFormationsView';
 import { TrendsLeaderboardView } from './components/TrendsLeaderboardView';
 import { WeeklyIntelView } from './components/WeeklyIntelView';
 import { formatShortBilingualName } from './utils/nameFormat';
@@ -45,6 +47,7 @@ import {
   MatchLineupBadgeInfo,
   MatchReviewRecord,
   MonthlyDataset,
+  TeamFormationsDataset,
 } from './types/football';
 import {
   buildLiveMatchReviewRecord,
@@ -70,6 +73,7 @@ export const App: React.FC = () => {
   const [datasetCache, setDatasetCache] = useState<Record<string, MonthlyDataset>>({});
   const [matchHub, setMatchHub] = useState<MatchHubDataset | null>(null);
   const [staticReviewLedger, setStaticReviewLedger] = useState<AiReviewLedgerDataset | null>(null);
+  const [teamFormations, setTeamFormations] = useState<TeamFormationsDataset | null>(null);
   const [livePatches, setLivePatches] = useState<Map<string, Partial<MatchItem>>>(
     () => new Map()
   );
@@ -122,6 +126,7 @@ export const App: React.FC = () => {
     updateMatchCenterPrefs,
     setTickerScope,
     updateTacticalBoardPrefs,
+    updateTeamFormationsPrefs,
     updateLeagueDbPrefs,
     updateReviewCenterPrefs,
     upsertLiveReviews,
@@ -183,6 +188,7 @@ export const App: React.FC = () => {
           index,
           matchHub: hubJson,
           aiReviewLedger: ledgerJson,
+          teamFormations: formationsJson,
           source,
         } = await loadBootstrapDatasets();
         if (cancelled) return;
@@ -193,6 +199,9 @@ export const App: React.FC = () => {
         }
         if (ledgerJson) {
           setStaticReviewLedger(ledgerJson);
+        }
+        if (formationsJson) {
+          setTeamFormations(formationsJson);
         }
       } catch (err) {
         if (!cancelled) {
@@ -501,6 +510,11 @@ export const App: React.FC = () => {
     setActiveTab('tactics');
   };
 
+  const handleJumpToClubFormation = (clubId: string) => {
+    updateTeamFormationsPrefs({ selectedClubId: clubId });
+    setActiveTab('formations');
+  };
+
   const handleJumpToLeague = (leagueId: LeagueId) => {
     updateLeagueDbPrefs({ selectedLeague: leagueId });
     setActiveTab('leagues');
@@ -658,7 +672,7 @@ export const App: React.FC = () => {
             </div>
           </div>
 
-          {/* Row 2: Full-Width 8-Module Primary Navigation Bar (Wraps cleanly on small screens, zero scrollbar) */}
+          {/* Row 2: Full-Width Primary Navigation Bar (Wraps cleanly on small screens, zero scrollbar) */}
           <nav className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-slate-800/60">
             {[
               { id: 'matches', label: '赛事比分', icon: Radio },
@@ -676,6 +690,7 @@ export const App: React.FC = () => {
               { id: 'explorer', label: '角色卡库', icon: Database },
               { id: 'weekly', label: '伤停与更衣室', icon: Siren },
               { id: 'trends', label: '月度风云榜', icon: Sparkles },
+              { id: 'formations', label: '球队常用阵型', icon: Layers },
               { id: 'tactics', label: '96队战术板', icon: Compass },
               {
                 id: 'pk',
@@ -917,6 +932,23 @@ export const App: React.FC = () => {
               />
             )}
 
+            {activeTab === 'formations' && (
+              <TeamFormationsView
+                dataset={teamFormations}
+                cards={currentDataset.cards}
+                clubs={currentDataset.clubs}
+                leagues={currentDataset.leagues}
+                matches={mergedMatches}
+                prefs={prefs.teamFormations}
+                onUpdatePrefs={updateTeamFormationsPrefs}
+                onSelectCard={setActiveCard}
+                onJumpToTactics={handleJumpToClub}
+                onSelectMatch={(m) => setActiveMatchId(m.id)}
+                favoriteClubIds={favoriteClubIdSet}
+                onToggleFavoriteClub={toggleFavoriteClub}
+              />
+            )}
+
             {activeTab === 'tactics' && (
               <TacticalBoardView
                 cards={currentDataset.cards}
@@ -931,6 +963,7 @@ export const App: React.FC = () => {
                 onToggleFavoriteClub={toggleFavoriteClub}
                 matches={mergedMatches}
                 onSelectMatch={(m) => setActiveMatchId(m.id)}
+                onJumpToFormation={handleJumpToClubFormation}
               />
             )}
 

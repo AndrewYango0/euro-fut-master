@@ -7,6 +7,7 @@ import {
   ExternalLink,
   Heart,
   HeartPulse,
+  Layers,
   MessageSquareWarning,
   Radio,
   Search,
@@ -31,6 +32,7 @@ interface TacticalBoardViewProps {
   onToggleFavoriteClub?: (clubId: string) => void;
   matches?: MatchItem[];
   onSelectMatch?: (match: MatchItem) => void;
+  onJumpToFormation?: (clubId: string) => void;
 }
 
 interface PitchSlot {
@@ -187,6 +189,7 @@ export const TacticalBoardView: React.FC<TacticalBoardViewProps> = ({
   onToggleFavoriteClub,
   matches,
   onSelectMatch,
+  onJumpToFormation,
 }) => {
   const defaultClub = useMemo(() => {
     if (boardPrefs.selectedClubId) {
@@ -450,6 +453,16 @@ export const TacticalBoardView: React.FC<TacticalBoardViewProps> = ({
                       }`}
                     />
                     {favoriteClubIds?.has(activeClub.id) ? '已关注主队' : '关注主队'}
+                  </button>
+                )}
+                {onJumpToFormation && (
+                  <button
+                    type="button"
+                    onClick={() => onJumpToFormation(activeClub.id)}
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 text-xs font-bold cursor-pointer hover:bg-emerald-500/25"
+                  >
+                    <Layers className="w-3 h-3" />
+                    实战常用阵型与上场统计 →
                   </button>
                 )}
                 {matches && onSelectMatch && (() => {

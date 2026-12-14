@@ -9,11 +9,12 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "generate:month": "python pipeline/generate_monthly_cards.py",
-    "sync:weekly": "python pipeline/generate_monthly_cards.py --weekly-sync && python pipeline/generate_match_hub.py",
+    "sync:weekly": "python pipeline/generate_monthly_cards.py --weekly-sync && python pipeline/generate_match_hub.py && python pipeline/generate_team_formations.py",
     "generate:hub": "python pipeline/generate_match_hub.py",
-    "review:sync": "python pipeline/generate_match_hub.py --refresh",
-    "generate:all": "python pipeline/generate_monthly_cards.py --auto-sync && python pipeline/generate_match_hub.py",
-    "generate:backfill": "python pipeline/generate_monthly_cards.py --backfill && python pipeline/generate_match_hub.py"
+    "generate:formations": "python pipeline/generate_team_formations.py",
+    "review:sync": "python pipeline/generate_match_hub.py --refresh && python pipeline/generate_team_formations.py",
+    "generate:all": "python pipeline/generate_monthly_cards.py --auto-sync && python pipeline/generate_match_hub.py && python pipeline/generate_team_formations.py",
+    "generate:backfill": "python pipeline/generate_monthly_cards.py --backfill && python pipeline/generate_match_hub.py && python pipeline/generate_team_formations.py"
   },
   "dependencies": {
     "clsx": "^2.1.1",

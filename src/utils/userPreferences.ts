@@ -24,6 +24,7 @@ export type ActiveTab =
   | 'weekly'
   | 'explorer'
   | 'trends'
+  | 'formations'
   | 'tactics'
   | 'pk';
 
@@ -36,6 +37,9 @@ export type StandingsScope = 'total' | 'home' | 'away';
 export type PlayerBoardType = 'scorers' | 'assisters' | 'contributors' | 'discipline';
 export type ReviewSubTab = 'daily' | 'causes' | 'experience' | 'clubs';
 export type ReviewDiscrepancyFilter = 'all' | 'discrepancy_only' | 'miss_only' | DiscrepancyLevel;
+export type TeamFormationsViewMode = 'cards' | 'table' | 'grouped';
+export type TeamFormationsSortBy = 'rank' | 'stability' | 'ovr' | 'winRate' | 'rotation';
+export type TeamFormationsBacklineFilter = 'all' | '4后卫体系' | '3中卫体系' | '5后卫体系';
 export type ImportMode = 'merge' | 'replace';
 
 export interface MatchCenterPrefs {
@@ -79,6 +83,16 @@ export interface ReviewCenterPrefs {
   causeFilter: string; // 'all' or error cause code
 }
 
+export interface TeamFormationsPrefs {
+  leagueFilter: 'all' | LeagueId;
+  formationFilter: string; // 'all' or specific formation e.g. '4-2-3-1'
+  backlineFilter: TeamFormationsBacklineFilter;
+  viewMode: TeamFormationsViewMode;
+  sortBy: TeamFormationsSortBy;
+  selectedClubId: string | null;
+  onlyFavorites: boolean;
+}
+
 export interface UserPreferencesState {
   themeMode: ThemeMode;
   pinnedMatchIds: string[];
@@ -99,6 +113,7 @@ export interface UserPreferencesState {
   matchCenter: MatchCenterPrefs;
   tickerScope: TickerScope;
   tacticalBoard: TacticalBoardPrefs;
+  teamFormations: TeamFormationsPrefs;
   leagueDb: LeagueDbPrefs;
   reviewCenter: ReviewCenterPrefs;
   updatedAt: number;
@@ -136,9 +151,13 @@ const VALID_TABS = new Set<string>([
   'weekly',
   'explorer',
   'trends',
+  'formations',
   'tactics',
   'pk',
 ]);
+const VALID_FORMATION_VIEWS = new Set<string>(['cards', 'table', 'grouped']);
+const VALID_FORMATION_SORTS = new Set<string>(['rank', 'stability', 'ovr', 'winRate', 'rotation']);
+const VALID_BACKLINES = new Set<string>(['all', '4后卫体系', '3中卫体系', '5后卫体系']);
 const VALID_REVIEW_SUBTABS = new Set<string>(['daily', 'causes', 'experience', 'clubs']);
 const VALID_REVIEW_DISC_FILTERS = new Set<string>([
   'all',
@@ -193,6 +212,15 @@ export const DEFAULT_PREFS: UserPreferencesState = {
     selectedClubId: null,
     overrideFormation: null,
     excludeUnavailable: true,
+  },
+  teamFormations: {
+    leagueFilter: 'all',
+    formationFilter: 'all',
+    backlineFilter: 'all',
+    viewMode: 'cards',
+    sortBy: 'rank',
+    selectedClubId: null,
+    onlyFavorites: false,
   },
   leagueDb: {
     selectedLeague: 'eng.1',
@@ -402,6 +430,9 @@ export function sanitizePrefs(raw: unknown): UserPreferencesState {
   const rawTb = (p.tacticalBoard && typeof p.tacticalBoard === 'object'
     ? p.tacticalBoard
     : {}) as Record<string, unknown>;
+  const rawTf = (p.teamFormations && typeof p.teamFormations === 'object'
+    ? p.teamFormations
+    : {}) as Record<string, unknown>;
   const rawLdb = (p.leagueDb && typeof p.leagueDb === 'object'
     ? p.leagueDb
     : {}) as Record<string, unknown>;
@@ -498,6 +529,33 @@ export function sanitizePrefs(raw: unknown): UserPreferencesState {
           : null,
       excludeUnavailable:
         typeof rawTb.excludeUnavailable === 'boolean' ? rawTb.excludeUnavailable : true,
+    },
+    teamFormations: {
+      leagueFilter:
+        rawTf.leagueFilter === 'all' || isLeagueId(rawTf.leagueFilter)
+          ? rawTf.leagueFilter
+          : 'all',
+      formationFilter:
+        typeof rawTf.formationFilter === 'string' && rawTf.formationFilter
+          ? rawTf.formationFilter
+          : 'all',
+      backlineFilter:
+        typeof rawTf.backlineFilter === 'string' && VALID_BACKLINES.has(rawTf.backlineFilter)
+          ? (rawTf.backlineFilter as TeamFormationsBacklineFilter)
+          : 'all',
+      viewMode:
+        typeof rawTf.viewMode === 'string' && VALID_FORMATION_VIEWS.has(rawTf.viewMode)
+          ? (rawTf.viewMode as TeamFormationsViewMode)
+          : 'cards',
+      sortBy:
+        typeof rawTf.sortBy === 'string' && VALID_FORMATION_SORTS.has(rawTf.sortBy)
+          ? (rawTf.sortBy as TeamFormationsSortBy)
+          : 'rank',
+      selectedClubId:
+        typeof rawTf.selectedClubId === 'string' && rawTf.selectedClubId
+          ? rawTf.selectedClubId
+          : null,
+      onlyFavorites: Boolean(rawTf.onlyFavorites),
     },
     leagueDb: {
       selectedLeague: isLeagueId(rawLdb.selectedLeague) ? rawLdb.selectedLeague : 'eng.1',
@@ -688,6 +746,7 @@ export function mergePreferences(
     },
     tickerScope: primary.tickerScope,
     tacticalBoard: primary.tacticalBoard,
+    teamFormations: primary.teamFormations,
     leagueDb: primary.leagueDb,
     reviewCenter: primary.reviewCenter,
     updatedAt: Math.max(local.updatedAt, incoming.updatedAt, Date.now()),
@@ -1020,6 +1079,16 @@ export function useUserPreferences() {
     [mutateLocal]
   );
 
+  const updateTeamFormationsPrefs = useCallback(
+    (patch: Partial<TeamFormationsPrefs>) => {
+      mutateLocal((prev) => ({
+        ...prev,
+        teamFormations: { ...prev.teamFormations, ...patch },
+      }));
+    },
+    [mutateLocal]
+  );
+
   const updateLeagueDbPrefs = useCallback(
     (patch: Partial<LeagueDbPrefs>) => {
       mutateLocal((prev) => ({
@@ -1182,6 +1251,7 @@ export function useUserPreferences() {
     updateMatchCenterPrefs,
     setTickerScope,
     updateTacticalBoardPrefs,
+    updateTeamFormationsPrefs,
     updateLeagueDbPrefs,
     updateReviewCenterPrefs,
     upsertLiveReviews,

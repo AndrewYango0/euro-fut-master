@@ -3,6 +3,7 @@ import type {
   DatasetIndex,
   MatchHubDataset,
   MonthlyDataset,
+  TeamFormationsDataset,
 } from '../types/football';
 
 export type DataSourceMode = 'remote' | 'local';
@@ -49,12 +50,14 @@ function isValidDatasetIndex(data: unknown): data is DatasetIndex {
 function getIndexFreshnessMs(idx: DatasetIndex): number {
   const hubTs = idx.matchHubGeneratedAt ? Date.parse(idx.matchHubGeneratedAt) : 0;
   const revTs = idx.aiReviewGeneratedAt ? Date.parse(idx.aiReviewGeneratedAt) : 0;
+  const fmtTs = idx.teamFormationsGeneratedAt ? Date.parse(idx.teamFormationsGeneratedAt) : 0;
   const monthTs = idx.availableMonths?.[0]?.generatedAt
     ? Date.parse(idx.availableMonths[0].generatedAt)
     : 0;
   return Math.max(
     Number.isFinite(hubTs) ? hubTs : 0,
     Number.isFinite(revTs) ? revTs : 0,
+    Number.isFinite(fmtTs) ? fmtTs : 0,
     Number.isFinite(monthTs) ? monthTs : 0
   );
 }
@@ -63,6 +66,7 @@ export interface BootstrapDatasetsResult {
   index: DatasetIndex;
   matchHub: MatchHubDataset | null;
   aiReviewLedger: AiReviewLedgerDataset | null;
+  teamFormations: TeamFormationsDataset | null;
   source: DataSourceMode;
 }
 
@@ -152,11 +156,18 @@ export async function loadBootstrapDatasets(): Promise<BootstrapDatasetsResult> 
     String(fiveMinBucket);
   const revQuery = `?v=${encodeURIComponent(revVersion)}`;
 
+  const fmtVersion =
+    chosenIndex.teamFormationsGeneratedAt ||
+    chosenIndex.matchHubGeneratedAt ||
+    String(fiveMinBucket);
+  const fmtQuery = `?v=${encodeURIComponent(fmtVersion)}`;
+
   let matchHub: MatchHubDataset | null = null;
   let aiReviewLedger: AiReviewLedgerDataset | null = null;
+  let teamFormations: TeamFormationsDataset | null = null;
 
   if (chosenSource === 'remote' && remoteBase) {
-    const [hubRes, ledgerRes] = await Promise.all([
+    const [hubRes, ledgerRes, fmtRes] = await Promise.all([
       fetchJsonWithTimeout<MatchHubDataset>(
         `${remoteBase}/match_hub.json${hubQuery}`,
         10_000
@@ -176,11 +187,21 @@ export async function loadBootstrapDatasets(): Promise<BootstrapDatasetsResult> 
           10_000
         ).catch(() => null)
       ),
+      fetchJsonWithTimeout<TeamFormationsDataset>(
+        `${remoteBase}/team_formations.json${fmtQuery}`,
+        10_000
+      ).catch(async () =>
+        fetchJsonWithTimeout<TeamFormationsDataset>(
+          `${LOCAL_DATA_BASE}/team_formations.json${fmtQuery}`,
+          10_000
+        ).catch(() => null)
+      ),
     ]);
     matchHub = hubRes;
     aiReviewLedger = ledgerRes;
+    teamFormations = fmtRes;
   } else {
-    const [hubRes, ledgerRes] = await Promise.all([
+    const [hubRes, ledgerRes, fmtRes] = await Promise.all([
       fetchJsonWithTimeout<MatchHubDataset>(
         `${LOCAL_DATA_BASE}/match_hub.json${hubQuery}`,
         10_000
@@ -189,15 +210,21 @@ export async function loadBootstrapDatasets(): Promise<BootstrapDatasetsResult> 
         `${LOCAL_DATA_BASE}/ai_review_ledger.json${revQuery}`,
         10_000
       ).catch(() => null),
+      fetchJsonWithTimeout<TeamFormationsDataset>(
+        `${LOCAL_DATA_BASE}/team_formations.json${fmtQuery}`,
+        10_000
+      ).catch(() => null),
     ]);
     matchHub = hubRes;
     aiReviewLedger = ledgerRes;
+    teamFormations = fmtRes;
   }
 
   return {
     index: chosenIndex,
     matchHub,
     aiReviewLedger,
+    teamFormations,
     source: chosenSource,
   };
 }

@@ -51,6 +51,9 @@ export const ComplianceFooter: React.FC<ComplianceFooterProps> = ({ onNavigateTa
               <button type="button" onClick={() => onNavigateTab('leagues')} className="hover:text-amber-300 cursor-pointer">
                 赛季射手与助攻榜
               </button>
+              <button type="button" onClick={() => onNavigateTab('formations')} className="hover:text-amber-300 cursor-pointer">
+                五大联赛球队常用阵型
+              </button>
               <button type="button" onClick={() => onNavigateTab('tactics')} className="hover:text-amber-300 cursor-pointer">
                 96 队阵容战术板
               </button>
