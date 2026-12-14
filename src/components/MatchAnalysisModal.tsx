@@ -1533,27 +1533,35 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
                 </div>
               </div>
 
-              {/* Fixture Congestion & Rest Days (对标 odds.500.com 未来赛事相隔天数) */}
+              {/* Fixture Congestion, European/Cup Cross-Comp Schedule & Rest Days */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {[
                   {
-                    title: `${match.homeNameZh} 赛程体能与后续赛程`,
+                    title: `${match.homeNameZh} 跨赛事体能与赛程密度`,
                     rest: match.scheduleContext.homeRestDays,
+                    prevOpp: match.scheduleContext.homePrevOpponent,
+                    prevComp: match.scheduleContext.homePrevCompetition,
+                    alert: match.scheduleContext.homeCrossCompAlert,
+                    cups: match.scheduleContext.homeCrossCompMatches || [],
                     upcoming: homeUpcoming,
                     clubId: match.homeClubId,
                   },
                   {
-                    title: `${match.awayNameZh} 赛程体能与后续赛程`,
+                    title: `${match.awayNameZh} 跨赛事体能与赛程密度`,
                     rest: match.scheduleContext.awayRestDays,
+                    prevOpp: match.scheduleContext.awayPrevOpponent,
+                    prevComp: match.scheduleContext.awayPrevCompetition,
+                    alert: match.scheduleContext.awayCrossCompAlert,
+                    cups: match.scheduleContext.awayCrossCompMatches || [],
                     upcoming: awayUpcoming,
                     clubId: match.awayClubId,
                   },
                 ].map((cg) => (
                   <div
                     key={cg.title}
-                    className="rounded-xl bg-slate-900/85 border border-slate-800 p-3.5 space-y-2"
+                    className="rounded-xl bg-slate-900/85 border border-slate-800 p-3.5 space-y-2.5"
                   >
-                    <div className="flex items-center justify-between text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs">
                       <span className="inline-flex items-center gap-1.5 font-extrabold text-white">
                         <CalendarClock className="w-3.5 h-3.5 text-sky-400" />
                         {cg.title}
@@ -1562,14 +1570,57 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
                         <span
                           className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                             cg.rest <= 3
-                              ? 'bg-rose-500/20 text-rose-300'
+                              ? 'bg-rose-500/20 text-rose-300 border border-rose-500/35'
                               : 'bg-emerald-500/15 text-emerald-300'
                           }`}
                         >
-                          距上战休整 {cg.rest} 天{cg.rest <= 3 ? ' (密集预警)' : ''}
+                          距上战休整 {cg.rest} 天
+                          {cg.prevComp ? ` (${cg.prevComp})` : ''}
+                          {cg.rest <= 3 ? ' · 密集预警' : ''}
                         </span>
                       )}
                     </div>
+
+                    {cg.alert && (
+                      <div className="rounded-lg bg-rose-950/40 border border-rose-500/40 px-2.5 py-1.5 text-[11px] text-rose-200 font-semibold">
+                        ⚡ 跨赛事双赛预警：{cg.alert}
+                      </div>
+                    )}
+
+                    {cg.cups.length > 0 && (
+                      <div className="space-y-1">
+                        <div className="text-[10px] font-bold text-amber-300">
+                          前后 10 天欧战 / 国内杯赛穿插：
+                        </div>
+                        {cg.cups.map((cup, idx) => (
+                          <div
+                            key={`${cup.competition}_${cup.dateBj}_${idx}`}
+                            className="flex items-center justify-between text-[11px] px-2.5 py-1 rounded bg-amber-500/10 border border-amber-400/30"
+                          >
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span
+                                className={`px-1.5 py-0.2 rounded text-[10px] font-extrabold shrink-0 ${
+                                  cup.isEuropean
+                                    ? 'bg-fuchsia-500/25 text-fuchsia-200'
+                                    : 'bg-sky-500/20 text-sky-200'
+                                }`}
+                              >
+                                {cup.competition}
+                              </span>
+                              <span className="font-mono text-slate-400 shrink-0">{cup.dateBj.slice(5)}</span>
+                              <span className="text-slate-100 truncate">
+                                {cup.isHome ? '主' : '客'} vs <strong>{cup.opponent}</strong>
+                                {cup.scoreText ? ` (${cup.scoreText})` : ''}
+                              </span>
+                            </div>
+                            <span className="font-bold text-amber-300 shrink-0 ml-2">
+                              {cup.direction === 'prev' ? `${cup.gapDays}天前` : `${cup.gapDays}天后`}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
                     {cg.upcoming.length === 0 ? (
                       <p className="text-[11px] text-slate-500">本阶段后续暂无近期密集联赛排期。</p>
                     ) : (
@@ -1615,6 +1666,60 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
           {/* TAB 3: Euro / Asian / O-U Opening vs Closing Odds & AI Exact Score Matrix */}
           {activeTab === 'odds' && (
             <div className="space-y-5">
+              {/* Opening -> Closing Market Movement & Consensus Anchor Banner */}
+              {match.odds.marketSignals && (
+                <div
+                  className={`rounded-xl border p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-2.5 text-xs ${
+                    match.odds.marketSignals.movementLevel === 'sharp'
+                      ? 'bg-rose-950/35 border-rose-500/45'
+                      : match.odds.marketSignals.movementLevel === 'moderate'
+                      ? 'bg-amber-950/30 border-amber-400/40'
+                      : 'bg-slate-900/85 border-slate-800'
+                  }`}
+                >
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
+                          match.odds.marketSignals.movementLevel === 'sharp'
+                            ? 'bg-rose-500/25 text-rose-200'
+                            : match.odds.marketSignals.movementLevel === 'moderate'
+                            ? 'bg-amber-400/20 text-amber-300'
+                            : 'bg-slate-800 text-slate-300'
+                        }`}
+                      >
+                        {match.odds.marketSignals.movementLevel === 'sharp'
+                          ? '🔥 临场剧烈变盘信号'
+                          : match.odds.marketSignals.movementLevel === 'moderate'
+                          ? '⚡ 临场温和变盘'
+                          : '盘口走势平稳'}
+                      </span>
+                      <span className="font-bold text-white">
+                        {match.odds.marketSignals.summaryZh}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-400 flex flex-wrap items-center gap-3">
+                      <span>
+                        初→即隐含概率变动:{' '}
+                        <strong className="font-mono text-slate-200">
+                          主 {match.odds.marketSignals.probShift[0] >= 0 ? '+' : ''}
+                          {match.odds.marketSignals.probShift[0]}% / 平{' '}
+                          {match.odds.marketSignals.probShift[1] >= 0 ? '+' : ''}
+                          {match.odds.marketSignals.probShift[1]}% / 客{' '}
+                          {match.odds.marketSignals.probShift[2] >= 0 ? '+' : ''}
+                          {match.odds.marketSignals.probShift[2]}%
+                        </strong>
+                      </span>
+                      {match.prediction.marketWeightUsed ? (
+                        <span className="text-emerald-300 font-semibold">
+                          · 已融合市场共识权重 {Math.round(match.prediction.marketWeightUsed * 100)}%
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* Opening vs Closing Odds Comparison Grid */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 {/* Euro 1X2 */}

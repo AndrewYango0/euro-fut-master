@@ -322,10 +322,10 @@ def calibrate_prediction_with_experience(
     a_ovr = float(away_club.get("avgSquadOvr") or 78.0)
 
     away_giant_tilt = 0.0
-    if a_ovr - h_ovr > 2.0:
-        away_giant_tilt = -clamp_float((a_ovr - h_ovr - 2.0) * 0.012, 0.0, 0.05)
+    if a_ovr - h_ovr > 2.5:
+        away_giant_tilt = -clamp_float((a_ovr - h_ovr - 2.5) * 0.007, 0.0, 0.025)
         applied_lessons.append(
-            f"客队纸面实力领先({a_ovr:.1f} vs {h_ovr:.1f})：应用「强队客战去主场泡沫」经验修正"
+            f"客队纸面实力显著领先({a_ovr:.1f} vs {h_ovr:.1f})：应用温和「强队客战去主场泡沫」修正"
         )
 
     h_perf = float(home_mem.get("pts_vs_exp", 0.0))
@@ -343,27 +343,95 @@ def calibrate_prediction_with_experience(
         risk_tags.append(f"{match['awayNameZh']}客战韧性加成")
 
     sc = match.get("scheduleContext") or {}
+    h_rest = sc.get("homeRestDays")
+    a_rest = sc.get("awayRestDays")
+    h_prev_comp = sc.get("homePrevCompetition")
+    a_prev_comp = sc.get("awayPrevCompetition")
     h_next = sc.get("homeNextGapDays")
     a_next = sc.get("awayNextGapDays")
+    h_next_comp = sc.get("homeNextCompetition")
+    a_next_comp = sc.get("awayNextCompetition")
+    euro_names = {"欧冠", "欧联", "欧协联"}
+
     look_tilt = 0.0
-    if h_next is not None and h_next <= 3:
+    h_euro_fatigue = False
+    a_euro_fatigue = False
+    if h_prev_comp in euro_names and h_rest is not None and h_rest <= 3:
+        look_tilt -= 0.025
+        h_euro_fatigue = True
+        risk_tags.append(f"{match['homeNameZh']}{h_prev_comp}双赛疲劳")
+        applied_lessons.append(f"跨赛事体能折损：{match['homeNameZh']}仅{h_rest}天前踢完{h_prev_comp}，下调主场体能强度")
+    if a_prev_comp in euro_names and a_rest is not None and a_rest <= 3:
+        look_tilt += 0.025
+        a_euro_fatigue = True
+        risk_tags.append(f"{match['awayNameZh']}{a_prev_comp}双赛疲劳")
+        applied_lessons.append(f"跨赛事体能折损：{match['awayNameZh']}仅{a_rest}天前踢完{a_prev_comp}，下调客战体能强度")
+
+    if h_next is not None and h_next <= 4 and h_next_comp in euro_names:
+        look_tilt -= 0.04
+        h_euro_fatigue = True
+        risk_tags.append(f"{match['homeNameZh']}{h_next_comp}前防留力")
+        applied_lessons.append(f"跨赛事留力预警：{match['homeNameZh']}{h_next}天后将迎{h_next_comp}，谨防周末轮换")
+    elif h_next is not None and h_next <= 3:
         look_tilt -= 0.02
         risk_tags.append(f"{match['homeNameZh']}下战间隔{h_next}天防留力")
-    if a_next is not None and a_next <= 3:
+
+    if a_next is not None and a_next <= 4 and a_next_comp in euro_names:
+        look_tilt += 0.04
+        a_euro_fatigue = True
+        risk_tags.append(f"{match['awayNameZh']}{a_next_comp}前防留力")
+        applied_lessons.append(f"跨赛事留力预警：{match['awayNameZh']}{a_next}天后将迎{a_next_comp}，谨防周末轮换")
+    elif a_next is not None and a_next <= 3:
         look_tilt += 0.02
         risk_tags.append(f"{match['awayNameZh']}下战间隔{a_next}天防留力")
 
     h_intel_adj = 0.0
     a_intel_adj = 0.0
+    lineup_adjusted = False
+    h_heavy_rotation = False
+    a_heavy_rotation = False
+
     if use_live_context:
-        h_intel_adj, h_notes = compute_effective_squad_adjustment(home_club, home_players)
-        a_intel_adj, a_notes = compute_effective_squad_adjustment(away_club, away_players)
-        for nt in (h_notes + a_notes)[:2]:
-            applied_lessons.append(f"实时伤停/更衣室折算：{nt}")
-        if h_intel_adj <= -0.03 or a_intel_adj <= -0.03:
+        official_lu = match.get("officialLineups") or {}
+        h_ol = official_lu.get("home") or {}
+        a_ol = official_lu.get("away") or {}
+
+        if h_ol.get("confirmed"):
+            lineup_adjusted = True
+            h_drop = float(h_ol.get("ovrDrop") or 0.0)
+            h_roles = h_ol.get("missingKeyRoles") or []
+            h_intel_adj = clamp_float(h_drop * 0.024 - 0.018 * len(h_roles), -0.14, 0.03)
+            if h_ol.get("rotationLevel") == "heavy":
+                h_heavy_rotation = True
+                risk_tags.append(f"{match['homeNameZh']}官方首发大轮换")
+                applied_lessons.append(f"官方首发校准：{h_ol.get('summaryZh')}")
+            elif h_ol.get("rotationLevel") == "minor" or h_roles:
+                applied_lessons.append(f"官方首发校准：{h_ol.get('summaryZh')}")
+        else:
+            h_intel_adj, h_notes = compute_effective_squad_adjustment(home_club, home_players)
+            for nt in h_notes[:1]:
+                applied_lessons.append(f"实时伤停/更衣室折算：{nt}")
+
+        if a_ol.get("confirmed"):
+            lineup_adjusted = True
+            a_drop = float(a_ol.get("ovrDrop") or 0.0)
+            a_roles = a_ol.get("missingKeyRoles") or []
+            a_intel_adj = clamp_float(a_drop * 0.024 - 0.018 * len(a_roles), -0.14, 0.03)
+            if a_ol.get("rotationLevel") == "heavy":
+                a_heavy_rotation = True
+                risk_tags.append(f"{match['awayNameZh']}官方首发大轮换")
+                applied_lessons.append(f"官方首发校准：{a_ol.get('summaryZh')}")
+            elif a_ol.get("rotationLevel") == "minor" or a_roles:
+                applied_lessons.append(f"官方首发校准：{a_ol.get('summaryZh')}")
+        else:
+            a_intel_adj, a_notes = compute_effective_squad_adjustment(away_club, away_players)
+            for nt in a_notes[:1]:
+                applied_lessons.append(f"实时伤停/更衣室折算：{nt}")
+
+        if (h_intel_adj <= -0.03 or a_intel_adj <= -0.03) and not lineup_adjusted:
             risk_tags.append("核心伤停折损")
 
-    tot_tilt = clamp_float(away_giant_tilt + team_perf_tilt + look_tilt, -0.065, 0.065)
+    tot_tilt = clamp_float(away_giant_tilt + team_perf_tilt + look_tilt, -0.075, 0.075)
 
     cal_h_xg = round(
         clamp_float(float(baseline_pred["homeXg"]) * pace * math.exp(tot_tilt + h_intel_adj), 0.45, 3.55),
@@ -384,13 +452,54 @@ def calibrate_prediction_with_experience(
     dr_p = probs["drawProb"]
     aw_p = probs["awayWinProb"]
 
-    # Optional gentle market anchor when real pre-match sportsbook odds exist (prevents wild model hallucinations)
+    # 3b. Upgraded Market Consensus Anchor + Opening-to-Closing Odds Drift Signals
     imp_h, imp_d, imp_a = odds["euro"]["impliedProb"]
+    mkt_sig = odds.get("marketSignals") or {}
+    market_weight_used = 0.0
+    fade_side = mkt_sig.get("fadeSide") if odds.get("source") == "espn_sportsbook" else None
+    steam_side = mkt_sig.get("steamSide") if odds.get("source") == "espn_sportsbook" else None
+
     if use_live_context and odds.get("source") == "espn_sportsbook":
-        mkt_w = 0.16
+        max_div = max(abs(hw_p - float(imp_h)), abs(aw_p - float(imp_a)))
+        # Stronger market consensus anchor (28% base, 35% when model wildly diverges from real sportsbook odds)
+        mkt_w = 0.35 if max_div >= 10.0 else 0.28
+        market_weight_used = mkt_w
         hw_p = round((1.0 - mkt_w) * hw_p + mkt_w * float(imp_h), 1)
         dr_p = round((1.0 - mkt_w) * dr_p + mkt_w * float(imp_d), 1)
         aw_p = round(100.0 - hw_p - dr_p, 1)
+
+        if max_div >= 10.0:
+            applied_lessons.append(
+                f"市场共识强校准(权重35%)：模型与真实盘口偏差达{max_div:.1f}%，动态抑制纸面评分过拟合"
+            )
+
+        # Incorporate Opening -> Closing odds movement (steam / fade momentum)
+        mv_level = mkt_sig.get("movementLevel") or "stable"
+        p_shift = mkt_sig.get("probShift") or [0.0, 0.0, 0.0]
+        if mv_level in ("moderate", "sharp"):
+            # Gentle momentum nudge (30% of opening->closing implied prob shift, capped at ±2.6%)
+            dh = clamp_float(float(p_shift[0]) * 0.30, -2.6, 2.6)
+            dd = clamp_float(float(p_shift[1]) * 0.30, -1.8, 1.8)
+            da = clamp_float(float(p_shift[2]) * 0.30, -2.6, 2.6)
+            raw_h = max(4.0, hw_p + dh)
+            raw_d = max(10.0, dr_p + dd)
+            raw_a = max(4.0, aw_p + da)
+            tot_p = raw_h + raw_d + raw_a
+            hw_p = round(raw_h / tot_p * 100.0, 1)
+            dr_p = round(raw_d / tot_p * 100.0, 1)
+            aw_p = round(100.0 - hw_p - dr_p, 1)
+
+            if mkt_sig.get("summaryZh"):
+                applied_lessons.append(f"临场变盘信号：{mkt_sig['summaryZh']}")
+            if mv_level == "sharp":
+                if fade_side == "home":
+                    risk_tags.append("主胜临场升赔退热")
+                elif fade_side == "away":
+                    risk_tags.append("客胜临场升赔退热")
+                if steam_side == "home":
+                    risk_tags.append("主胜临场受捧升盘")
+                elif steam_side == "away":
+                    risk_tags.append("客胜临场受捧")
 
     # 4. Experience-Driven Pick Selection & Fragile Single-Pick Anti-Upset Guardrail
     h_n = max(1, int(home_mem.get("n", 0)))
@@ -400,8 +509,18 @@ def calibrate_prediction_with_experience(
     h_draw_high = int(home_mem.get("n", 0)) >= 4 and (int(home_mem.get("draw_cnt", 0)) / h_n >= 0.32)
     a_draw_high = int(away_mem.get("n", 0)) >= 4 and (int(away_mem.get("draw_cnt", 0)) / a_n >= 0.32)
 
-    h_trap = (1.5 if h_wasteful >= 1 else 0.0) + (1.5 if h_draw_high else 0.0)
-    a_trap = (1.5 if a_wasteful >= 1 else 0.0) + (1.5 if a_draw_high else 0.0)
+    h_trap = (
+        (1.5 if h_wasteful >= 1 else 0.0)
+        + (1.5 if h_draw_high else 0.0)
+        + (2.5 if fade_side == "home" else 0.0)
+        + (2.0 if h_heavy_rotation else 0.0)
+    )
+    a_trap = (
+        (1.5 if a_wasteful >= 1 else 0.0)
+        + (1.5 if a_draw_high else 0.0)
+        + (2.5 if fade_side == "away" else 0.0)
+        + (2.0 if a_heavy_rotation else 0.0)
+    )
     lg_dr_guard = 2.0 if obs_dr >= 0.26 else 0.0
 
     if h_wasteful >= 2 or a_wasteful >= 2:
@@ -410,8 +529,8 @@ def calibrate_prediction_with_experience(
     if obs_dr >= 0.265 or h_draw_high or a_draw_high:
         risk_tags.append("平局分流预警")
 
-    hw_thresh = clamp_float(53.0 + lg_dr_guard + h_trap, 52.0, 58.0)
-    aw_thresh = clamp_float(48.5 + lg_dr_guard + a_trap, 47.5, 54.0)
+    hw_thresh = clamp_float(53.0 + lg_dr_guard + h_trap, 52.0, 60.0)
+    aw_thresh = clamp_float(48.5 + lg_dr_guard + a_trap, 47.5, 56.0)
 
     if hw_p >= max(dr_p, aw_p) and hw_p >= hw_thresh:
         pick_code = "3"
@@ -421,7 +540,7 @@ def calibrate_prediction_with_experience(
         pick_code = "0"
         pick_label = "客胜"
         confidence = clamp_float(round(aw_p + (a_ovr - h_ovr) * 0.75), 51, 91)
-    elif aw_p > hw_p or (a_ovr - h_ovr >= 1.5 and aw_p + 4.5 >= hw_p):
+    elif aw_p > hw_p + 1.0:
         pick_code = "1/0"
         pick_label = "客不败"
         confidence = clamp_float(round((aw_p + dr_p) * 0.83), 56, 87)
@@ -447,8 +566,22 @@ def calibrate_prediction_with_experience(
     h_bk_fail = int(home_mem.get("banker_fail_cnt", 0))
     a_bk_fail = int(away_mem.get("banker_fail_cnt", 0))
     is_banker = (
-        (pick_code == "3" and hw_p >= (65.0 if h_bk_fail >= 1 else 62.5) and h_intel_adj > -0.06)
-        or (pick_code == "0" and aw_p >= (61.0 if a_bk_fail >= 1 else 58.5) and a_intel_adj > -0.06)
+        (
+            pick_code == "3"
+            and hw_p >= (65.0 if h_bk_fail >= 1 else 62.5)
+            and h_intel_adj > -0.06
+            and fade_side != "home"
+            and not h_heavy_rotation
+            and not h_euro_fatigue
+        )
+        or (
+            pick_code == "0"
+            and aw_p >= (61.0 if a_bk_fail >= 1 else 58.5)
+            and a_intel_adj > -0.06
+            and fade_side != "away"
+            and not a_heavy_rotation
+            and not a_euro_fatigue
+        )
     )
     if baseline_pred.get("isBanker") and not is_banker:
         applied_lessons.append("历史稳胆防爆冷护栏：检测到翻车隐患，取消本场盲目稳胆标记")
@@ -499,8 +632,10 @@ def calibrate_prediction_with_experience(
         "insight": insight,
         "baselinePickCode": base_pick,
         "baselinePickLabel": baseline_pred["pickLabel"],
-        "appliedExperiences": applied_lessons[:4],
-        "riskTags": list(dict.fromkeys(risk_tags))[:4],
+        "appliedExperiences": applied_lessons[:5],
+        "riskTags": list(dict.fromkeys(risk_tags))[:5],
+        "marketWeightUsed": market_weight_used,
+        "lineupAdjusted": lineup_adjusted,
     }
 
 

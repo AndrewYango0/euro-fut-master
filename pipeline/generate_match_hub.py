@@ -38,6 +38,19 @@ from ai_review_learning import run_closed_loop_review_and_calibration
 BJ_TZ = timezone(timedelta(hours=8))
 WEEKDAY_ZH = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
 
+# Cross-competition European & Domestic Cups tracked for true multi-front fatigue & lookahead rotation
+EXTRA_CUPS: list[dict[str, Any]] = [
+    {"slug": "uefa.champions", "name": "欧冠", "isEuropean": True},
+    {"slug": "uefa.europa", "name": "欧联", "isEuropean": True},
+    {"slug": "uefa.europa.conf", "name": "欧协联", "isEuropean": True},
+    {"slug": "eng.fa", "name": "足总杯", "isEuropean": False},
+    {"slug": "eng.league_cup", "name": "英联杯", "isEuropean": False},
+    {"slug": "esp.copa_del_rey", "name": "国王杯", "isEuropean": False},
+    {"slug": "ita.coppa_italia", "name": "意大利杯", "isEuropean": False},
+    {"slug": "ger.dfb_pokal", "name": "德国杯", "isEuropean": False},
+    {"slug": "fra.coupe_de_france", "name": "法国杯", "isEuropean": False},
+]
+
 ZONE_TRANSLATIONS = {
     "Champions League": ("欧冠正赛", "#10b981"),
     "Champions League qualifying": ("欧冠资格赛", "#34d399"),
@@ -205,6 +218,90 @@ def compute_bivariate_probs(home_xg: float, away_xg: float) -> dict[str, Any]:
     }
 
 
+def compute_market_odds_signals(
+    euro_open: list[float],
+    euro_close: list[float],
+    asian_open_line: float,
+    asian_close_line: float,
+    source: str,
+) -> dict[str, Any]:
+    """Analyzes opening -> closing Euro & Asian Handicap market movement for sharp steam / fade signals."""
+    oh, od, oa = (max(1.02, float(x)) for x in euro_open)
+    ch, cd, ca = (max(1.02, float(x)) for x in euro_close)
+
+    inv_o = (1.0 / oh) + (1.0 / od) + (1.0 / oa)
+    inv_c = (1.0 / ch) + (1.0 / cd) + (1.0 / ca)
+
+    open_imp = [
+        round((1.0 / oh) / inv_o * 100.0, 1),
+        round((1.0 / od) / inv_o * 100.0, 1),
+        round((1.0 / oa) / inv_o * 100.0, 1),
+    ]
+    close_imp = [
+        round((1.0 / ch) / inv_c * 100.0, 1),
+        round((1.0 / cd) / inv_c * 100.0, 1),
+        round((1.0 / ca) / inv_c * 100.0, 1),
+    ]
+    shift = [
+        round(close_imp[0] - open_imp[0], 1),
+        round(close_imp[1] - open_imp[1], 1),
+        round(close_imp[2] - open_imp[2], 1),
+    ]
+    ah_shift = round(float(asian_close_line) - float(asian_open_line), 2)
+
+    sides = ("home", "draw", "away")
+    side_zh = {"home": "主胜", "draw": "平局", "away": "客胜"}
+
+    max_idx = max(range(3), key=lambda i: shift[i])
+    min_idx = min(range(3), key=lambda i: shift[i])
+
+    steam_side: str | None = None
+    fade_side: str | None = None
+    if shift[max_idx] >= 1.8 or (max_idx == 0 and ah_shift <= -0.25) or (max_idx == 2 and ah_shift >= 0.25):
+        steam_side = sides[max_idx]
+    if shift[min_idx] <= -1.8 or (euro_close[min_idx] - euro_open[min_idx] >= 0.18):
+        fade_side = sides[min_idx]
+
+    abs_max = max(abs(shift[0]), abs(shift[1]), abs(shift[2]))
+    if abs_max >= 3.5 or abs(ah_shift) >= 0.5:
+        level = "sharp"
+    elif abs_max >= 1.8 or abs(ah_shift) >= 0.25:
+        level = "moderate"
+    else:
+        level = "stable"
+
+    if source != "espn_sportsbook":
+        summary = "模型合成参考指数（无真实初/即盘异动）"
+        level = "stable"
+        steam_side = None
+        fade_side = None
+    elif level == "stable":
+        summary = "初盘至即盘指数走势平稳，市场共识未见剧烈分歧"
+    else:
+        parts: list[str] = []
+        if steam_side:
+            idx = sides.index(steam_side)
+            parts.append(f"{side_zh[steam_side]}临场受捧(隐含概率{shift[idx]:+.1f}%)")
+        if fade_side and fade_side != steam_side:
+            idx = sides.index(fade_side)
+            parts.append(f"{side_zh[fade_side]}逆势升赔退热({shift[idx]:+.1f}%)")
+        if ah_shift <= -0.25:
+            parts.append(f"亚盘主队升盘({handicap_line_to_zh(asian_open_line)}→{handicap_line_to_zh(asian_close_line)})")
+        elif ah_shift >= 0.25:
+            parts.append(f"亚盘主队退盘({handicap_line_to_zh(asian_open_line)}→{handicap_line_to_zh(asian_close_line)})")
+        summary = "；".join(parts) if parts else "临场盘口小幅震荡"
+
+    return {
+        "openImpliedProb": open_imp,
+        "probShift": shift,
+        "asianLineShift": ah_shift,
+        "steamSide": steam_side,
+        "fadeSide": fade_side,
+        "movementLevel": level,
+        "summaryZh": summary,
+    }
+
+
 def synthesize_calibrated_odds(
     match_id: str,
     probs: dict[str, Any],
@@ -290,6 +387,13 @@ def synthesize_calibrated_odds(
             "openOdds": [over_open, under_open],
             "closeOdds": [over_close, under_close],
         },
+        "marketSignals": compute_market_odds_signals(
+            [open_h, open_d, open_a],
+            [close_h, close_d, close_a],
+            ah_open_line,
+            ah_line,
+            "model_calibrated",
+        ),
     }
 
 
@@ -391,6 +495,13 @@ def parse_espn_odds(raw_odds_list: Any, fallback: dict[str, Any]) -> dict[str, A
             "openOdds": [ov_o, un_o],
             "closeOdds": [ov_c, un_c],
         },
+        "marketSignals": compute_market_odds_signals(
+            [h_open, d_open, a_open],
+            [h_close, d_close, a_close],
+            ah_open_line,
+            ah_close_line,
+            "espn_sportsbook",
+        ),
     }
 
 
@@ -510,6 +621,187 @@ def active_season_yyyymm_list(now_bj: datetime) -> tuple[list[str], set[str]]:
     return all_yms, live_set
 
 
+def build_team_official_lineup(
+    roster_node: dict[str, Any] | None,
+    club_players: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Compares ESPN confirmed starting XI against a club's theoretical best XI to detect rotation."""
+    sorted_best = sorted(club_players, key=lambda p: -float(p.get("ovr") or 65))
+    # Theoretical best XI (1 GK + top 10 outfield players)
+    gks = [p for p in sorted_best if p.get("position") == "GK"]
+    outfield = [p for p in sorted_best if p.get("position") != "GK"]
+    best_xi = (gks[:1] + outfield[:10]) if gks else sorted_best[:11]
+    best_avg = round(sum(float(p.get("ovr") or 72) for p in best_xi) / max(1, len(best_xi)), 1) if best_xi else None
+    best_id_set = {p["id"] for p in best_xi}
+
+    # Build lookup by ESPN athlete ID & normalized name
+    by_espn_id: dict[str, dict[str, Any]] = {}
+    by_name: dict[str, dict[str, Any]] = {}
+    for p in club_players:
+        parts = str(p.get("id") or "").split("_")
+        if len(parts) >= 3:
+            by_espn_id[parts[-1]] = p
+        for nm in (p.get("name"), p.get("shortName")):
+            nk = norm_text(nm)
+            if nk:
+                by_name[nk] = p
+
+    raw_roster = (roster_node or {}).get("roster") or []
+    raw_starters = [x for x in raw_roster if x.get("starter")]
+    if len(raw_starters) < 9:
+        return {
+            "confirmed": False,
+            "formation": (roster_node or {}).get("formation") or None,
+            "starters": [],
+            "confirmedAvgOvr": None,
+            "bestAvgOvr": best_avg,
+            "ovrDrop": 0.0,
+            "rotatedCoreCount": 0,
+            "rotatedCoreNames": [],
+            "missingKeyRoles": [],
+            "rotationLevel": "full_strength",
+            "summaryZh": "官方首发尚未公布（通常于赛前 45~60 分钟发布）",
+        }
+
+    confirmed_entries: list[dict[str, Any]] = []
+    confirmed_card_ids: set[str] = set()
+    ovr_vals: list[float] = []
+
+    for st in raw_starters[:11]:
+        ath = st.get("athlete") or {}
+        aid = str(ath.get("id") or "")
+        disp_name = str(ath.get("displayName") or ath.get("shortName") or "首发球员").strip()
+        pos_abbr = str(((st.get("position") or {}).get("abbreviation")) or "").upper()
+        if pos_abbr == "G":
+            pos_abbr = "GK"
+        jersey = str(st.get("jersey") or "")
+
+        matched = by_espn_id.get(aid) or by_name.get(norm_text(disp_name)) or by_name.get(norm_text(ath.get("shortName") or ""))
+        c_ovr: float | None = float(matched["ovr"]) if matched else None
+        if matched:
+            confirmed_card_ids.add(matched["id"])
+            ovr_vals.append(c_ovr)
+        else:
+            # Unlisted academy/new youth starter typically below core average
+            ovr_vals.append(max(64.0, (best_avg or 75.0) - 7.5))
+
+        confirmed_entries.append(
+            {
+                "espnId": aid,
+                "cardId": matched["id"] if matched else None,
+                "name": (matched.get("nameZh") or matched.get("shortName") or disp_name) if matched else disp_name,
+                "position": (matched.get("position") if matched else (pos_abbr or "MF")),
+                "jersey": jersey,
+                "ovr": int(round(c_ovr)) if c_ovr is not None else None,
+                "isRegularCore": bool(matched and matched["id"] in best_id_set),
+            }
+        )
+
+    confirmed_avg = round(sum(ovr_vals) / max(1, len(ovr_vals)), 1)
+    ovr_drop = round(confirmed_avg - (best_avg or confirmed_avg), 1)
+
+    missing_core = [p for p in best_xi if p["id"] not in confirmed_card_ids]
+    missing_core.sort(key=lambda p: -float(p.get("ovr") or 0))
+    rotated_names = [str(p.get("nameZh") or p.get("shortName") or p.get("name")) for p in missing_core[:5]]
+    rotated_cnt = len(missing_core)
+
+    # Key structural role checks (GK #1, top attacker, top midfielder, top defender)
+    missing_roles: list[str] = []
+    if gks and gks[0]["id"] not in confirmed_card_ids and float(gks[0].get("ovr") or 0) >= 75:
+        missing_roles.append(f"主力门将缺阵({gks[0].get('nameZh') or gks[0].get('shortName')})")
+    fw_cores = [p for p in best_xi if p.get("positionGroup") == "FWD"]
+    if fw_cores and fw_cores[0]["id"] not in confirmed_card_ids and float(fw_cores[0].get("ovr") or 0) >= 78:
+        missing_roles.append(f"锋线头牌缺席({fw_cores[0].get('nameZh') or fw_cores[0].get('shortName')})")
+    mid_cores = [p for p in best_xi if p.get("positionGroup") == "MID"]
+    if mid_cores and mid_cores[0]["id"] not in confirmed_card_ids and float(mid_cores[0].get("ovr") or 0) >= 78:
+        missing_roles.append(f"中场核心缺席({mid_cores[0].get('nameZh') or mid_cores[0].get('shortName')})")
+    def_cores = [p for p in best_xi if p.get("positionGroup") == "DEF"]
+    if def_cores and def_cores[0]["id"] not in confirmed_card_ids and float(def_cores[0].get("ovr") or 0) >= 78:
+        missing_roles.append(f"防线统帅缺席({def_cores[0].get('nameZh') or def_cores[0].get('shortName')})")
+
+    if rotated_cnt >= 4 or ovr_drop <= -2.4:
+        rot_level = "heavy"
+        summary = (
+            f"官方首发大轮换：{rotated_cnt}名常规主力缺席"
+            f"（{'、'.join(rotated_names[:3])}），首发均评较最强阵降 {ovr_drop:+.1f}"
+        )
+    elif rotated_cnt >= 2 or ovr_drop <= -1.0 or len(missing_roles) >= 1:
+        rot_level = "minor"
+        summary = (
+            f"官方首发局部轮换：{rotated_cnt}名主力未首发"
+            f"（{'、'.join(rotated_names[:2]) if rotated_names else '常规微调'}），均评变化 {ovr_drop:+.1f}"
+        )
+    else:
+        rot_level = "full_strength"
+        summary = f"官方首发全主力出战（首发均评 {confirmed_avg:.1f} vs 理论最强 {best_avg or confirmed_avg:.1f}）"
+
+    return {
+        "confirmed": True,
+        "formation": (roster_node or {}).get("formation") or None,
+        "starters": confirmed_entries,
+        "confirmedAvgOvr": confirmed_avg,
+        "bestAvgOvr": best_avg,
+        "ovrDrop": ovr_drop,
+        "rotatedCoreCount": rotated_cnt,
+        "rotatedCoreNames": rotated_names,
+        "missingKeyRoles": missing_roles[:3],
+        "rotationLevel": rot_level,
+        "summaryZh": summary,
+    }
+
+
+def fetch_official_lineups_for_imminent_matches(
+    final_matches: list[dict[str, Any]],
+    cards_by_club: dict[str, list[dict[str, Any]]],
+    refresh: bool = False,
+) -> int:
+    """Fetches ESPN match summary confirmed lineups for imminent pre-match (<=3.5h) & live matches."""
+    now_utc = datetime.now(timezone.utc)
+    fetched_count = 0
+    for m in final_matches:
+        st = m.get("status")
+        if st not in ("pre", "in"):
+            continue
+        try:
+            dt_utc = datetime.fromisoformat(str(m["kickoffUtc"]).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        hours_to_ko = (dt_utc - now_utc).total_seconds() / 3600.0
+        # Only query ESPN summary for live matches or pre-match within [-2h, +3.5h]
+        if st == "pre" and not (-2.0 <= hours_to_ko <= 3.5):
+            continue
+
+        lid = m["leagueId"]
+        eid = m["id"]
+        cache_rel = f"espn/summaries/{lid}_{eid}.json"
+        cache_file = CACHE_DIR / cache_rel
+        if not refresh and not cache_file.exists():
+            continue
+        try:
+            url = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{lid}/summary?event={eid}"
+            s_data = fetch_cached(url, cache_rel, refresh=refresh)
+        except Exception:
+            continue
+
+        rosters = s_data.get("rosters") or []
+        if len(rosters) < 2:
+            continue
+        h_roster = next((r for r in rosters if r.get("homeAway") == "home"), rosters[0])
+        a_roster = next((r for r in rosters if r.get("homeAway") == "away"), rosters[1])
+
+        h_lineup = build_team_official_lineup(h_roster, cards_by_club.get(m["homeClubId"], []))
+        a_lineup = build_team_official_lineup(a_roster, cards_by_club.get(m["awayClubId"], []))
+        if h_lineup["confirmed"] or a_lineup["confirmed"]:
+            m["officialLineups"] = {
+                "fetchedAt": datetime.now(BJ_TZ).strftime("%Y-%m-%d %H:%M"),
+                "source": "espn_summary",
+                "home": h_lineup,
+                "away": a_lineup,
+            }
+            fetched_count += 1
+    return fetched_count
+
+
 def build_match_hub(refresh: bool = False) -> None:
     latest_month, club_map, card_by_id, coach_by_club, card_by_league_name = load_latest_cards_context()
     coaches_reg: dict[str, Any] = json.loads(COACHES_FILE.read_text(encoding="utf-8"))
@@ -535,6 +827,18 @@ def build_match_hub(refresh: bool = False) -> None:
                     fetch_cached(url, f"espn/scoreboards/{lid}_{ym}.json", refresh=should_force)
                 except Exception as err:
                     print(f"  [WARN] Scoreboard fetch warning for {lid} {ym}: {err}")
+
+        # 3. Refresh European & Domestic Cup scoreboards for cross-competition fatigue & rotation tracking
+        print(f"[MatchHub] Refreshing European & Domestic Cup schedules ({len(EXTRA_CUPS)} competitions)...")
+        for cup in EXTRA_CUPS:
+            slug = cup["slug"]
+            for ym in all_yms:
+                should_force = ym in live_yms
+                try:
+                    url = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/scoreboard?dates={ym}"
+                    fetch_cached(url, f"espn/cups/{slug}_{ym}.json", refresh=should_force)
+                except Exception as err:
+                    print(f"  [WARN] Cup scoreboard warning for {slug} {ym}: {err}")
 
     standings_info = load_standings_zones()
 
@@ -801,6 +1105,97 @@ def build_match_hub(refresh: bool = False) -> None:
         club_timeline[m["homeClubId"]].append(m)
         club_timeline[m["awayClubId"]].append(m)
 
+    # Load European & Domestic Cup fixtures involving Top-5 clubs and merge into full cross-competition timeline
+    espn_tid_to_club_id: dict[str, str] = {}
+    for cid in club_map:
+        if "_" in cid:
+            espn_tid_to_club_id[cid.split("_", 1)[1]] = cid
+
+    full_club_timeline: dict[str, list[dict[str, Any]]] = {
+        cid: [
+            {
+                "id": x["id"],
+                "dtUtc": x["dtUtc"],
+                "dateBj": x["dateBj"],
+                "competition": None,
+                "isEuropean": False,
+                "homeClubId": x["homeClubId"],
+                "awayClubId": x["awayClubId"],
+                "homeNameZh": x["homeNameZh"],
+                "awayNameZh": x["awayNameZh"],
+                "scoreText": f"{x['homeScore']}-{x['awayScore']}" if x["homeScore"] is not None else None,
+            }
+            for x in c_list
+        ]
+        for cid, c_list in club_timeline.items()
+    }
+
+    cups_dir = CACHE_DIR / "espn" / "cups"
+    seen_cup_eids: set[str] = set()
+    cup_links_added = 0
+    if cups_dir.exists():
+        for cup in EXTRA_CUPS:
+            slug = cup["slug"]
+            comp_name = cup["name"]
+            is_euro = bool(cup["isEuropean"])
+            for cf in sorted(cups_dir.glob(f"{slug}_*.json")):
+                try:
+                    cdata = json.loads(cf.read_text(encoding="utf-8"))
+                except Exception:
+                    continue
+                for ev in cdata.get("events", []):
+                    ceid = f"{slug}:{ev.get('id')}"
+                    if ceid in seen_cup_eids:
+                        continue
+                    seen_cup_eids.add(ceid)
+                    ccomp = (ev.get("competitions") or [{}])[0]
+                    comps_arr = ccomp.get("competitors") or []
+                    if len(comps_arr) != 2:
+                        continue
+                    hn = next((c for c in comps_arr if c.get("homeAway") == "home"), comps_arr[0])
+                    an = next((c for c in comps_arr if c.get("homeAway") == "away"), comps_arr[1])
+                    htid = str((hn.get("team") or {}).get("id") or "")
+                    atid = str((an.get("team") or {}).get("id") or "")
+                    hcid = espn_tid_to_club_id.get(htid)
+                    acid = espn_tid_to_club_id.get(atid)
+                    if not hcid and not acid:
+                        continue
+                    raw_dt = ccomp.get("date") or ev.get("date") or ""
+                    try:
+                        cdt_utc = datetime.fromisoformat(raw_dt.replace("Z", "+00:00"))
+                    except ValueError:
+                        continue
+                    cdt_bj = cdt_utc.astimezone(BJ_TZ)
+                    h_raw = (hn.get("team") or {}).get("displayName") or "Home"
+                    a_raw = (an.get("team") or {}).get("displayName") or "Away"
+                    h_nm = (club_map[hcid]["nameZh"] if hcid and hcid in club_map else (coaches_reg.get(h_raw, {}).get("clubNameZh") or h_raw))
+                    a_nm = (club_map[acid]["nameZh"] if acid and acid in club_map else (coaches_reg.get(a_raw, {}).get("clubNameZh") or a_raw))
+                    st_state = ((ccomp.get("status") or ev.get("status") or {}).get("type") or {}).get("state") or "pre"
+                    sc_txt = f"{hn.get('score', 0)}-{an.get('score', 0)}" if st_state in ("in", "post") else None
+                    entry = {
+                        "id": ceid,
+                        "dtUtc": cdt_utc,
+                        "dateBj": cdt_bj.strftime("%Y-%m-%d"),
+                        "competition": comp_name,
+                        "isEuropean": is_euro,
+                        "homeClubId": hcid or f"ext_{htid}",
+                        "awayClubId": acid or f"ext_{atid}",
+                        "homeNameZh": h_nm,
+                        "awayNameZh": a_nm,
+                        "scoreText": sc_txt,
+                    }
+                    if hcid:
+                        full_club_timeline.setdefault(hcid, []).append(entry)
+                        cup_links_added += 1
+                    if acid:
+                        full_club_timeline.setdefault(acid, []).append(entry)
+                        cup_links_added += 1
+
+    for cid in full_club_timeline:
+        full_club_timeline[cid].sort(key=lambda x: x["dtUtc"])
+    if cup_links_added > 0:
+        print(f"[MatchHub] Merged {cup_links_added} European/Domestic cup club appearances into schedule timelines.")
+
     # Compute rest days, next match gap days, and estimated league round number
     club_match_idx: dict[tuple[str, str], int] = {}
     for cid, c_matches in club_timeline.items():
@@ -825,25 +1220,89 @@ def build_match_hub(refresh: bool = False) -> None:
         m["round"] = r_num
         m["roundLabel"] = f"第{r_num}轮"
 
-        # Rest days & next fixture gap
-        def calc_gaps(cid: str) -> tuple[int | None, int | None, str | None]:
-            tl = club_timeline[cid]
+        # Cross-competition rest days, next fixture gap, and European/Cup congestion alerts
+        def calc_gaps(cid: str) -> dict[str, Any]:
+            tl = full_club_timeline.get(cid) or []
             pos = next((i for i, x in enumerate(tl) if x["id"] == eid), -1)
             prev_days: int | None = None
+            prev_comp: str | None = None
+            prev_opp: str | None = None
+            prev_is_euro = False
+            prev_was_away = False
             next_days: int | None = None
+            next_comp: str | None = None
             next_opp: str | None = None
+            next_is_euro = False
+            nearby_cups: list[dict[str, Any]] = []
+
             if pos > 0:
-                prev_days = max(1, int(round((m["dtUtc"] - tl[pos - 1]["dtUtc"]).total_seconds() / 86400.0)))
+                prv = tl[pos - 1]
+                prev_days = max(1, int(round((m["dtUtc"] - prv["dtUtc"]).total_seconds() / 86400.0)))
+                prev_comp = prv["competition"]
+                prev_is_euro = bool(prv["isEuropean"])
+                is_h = prv["homeClubId"] == cid
+                prev_was_away = not is_h
+                opp_zh = prv["awayNameZh"] if is_h else prv["homeNameZh"]
+                ha_tag = "主" if is_h else "客"
+                prev_opp = f"[{prev_comp}]{ha_tag}战{opp_zh}" if prev_comp else f"{ha_tag}战{opp_zh}"
+
             if pos >= 0 and pos + 1 < len(tl):
                 nxt = tl[pos + 1]
                 next_days = max(1, int(round((nxt["dtUtc"] - m["dtUtc"]).total_seconds() / 86400.0)))
-                opp_zh = nxt["awayNameZh"] if nxt["homeClubId"] == cid else nxt["homeNameZh"]
-                ha_tag = "主" if nxt["homeClubId"] == cid else "客"
-                next_opp = f"{ha_tag}战{opp_zh}"
-            return prev_days, next_days, next_opp
+                next_comp = nxt["competition"]
+                next_is_euro = bool(nxt["isEuropean"])
+                is_h = nxt["homeClubId"] == cid
+                opp_zh = nxt["awayNameZh"] if is_h else nxt["homeNameZh"]
+                ha_tag = "主" if is_h else "客"
+                next_opp = f"[{next_comp}]{ha_tag}战{opp_zh}" if next_comp else f"{ha_tag}战{opp_zh}"
 
-        h_rest, h_next_gap, h_next_opp = calc_gaps(h_cid)
-        a_rest, a_next_gap, a_next_opp = calc_gaps(a_cid)
+            # Collect cup matches within ±10 days for UI transparency
+            for item in tl:
+                if not item["competition"]:
+                    continue
+                delta_days = (item["dtUtc"] - m["dtUtc"]).total_seconds() / 86400.0
+                if -10.5 <= delta_days <= 10.5 and abs(delta_days) > 0.2:
+                    is_h = item["homeClubId"] == cid
+                    nearby_cups.append(
+                        {
+                            "competition": item["competition"],
+                            "isEuropean": bool(item["isEuropean"]),
+                            "dateBj": item["dateBj"],
+                            "opponent": item["awayNameZh"] if is_h else item["homeNameZh"],
+                            "isHome": is_h,
+                            "gapDays": max(1, int(round(abs(delta_days)))),
+                            "direction": "prev" if delta_days < 0 else "next",
+                            "scoreText": item.get("scoreText"),
+                        }
+                    )
+            nearby_cups.sort(key=lambda c: c["gapDays"])
+
+            alerts: list[str] = []
+            if prev_comp and prev_days is not None and prev_days <= 4:
+                tag_type = "欧战双赛疲劳" if prev_is_euro else "杯赛双赛消耗"
+                alerts.append(f"{prev_days}天前刚踢完{prev_opp}({tag_type})")
+            if next_comp and next_days is not None and next_days <= 4:
+                tag_type = "欧战前防留力轮换" if next_is_euro else "杯赛前防轮换"
+                alerts.append(f"{next_days}天后将迎{next_opp}({tag_type})")
+
+            return {
+                "restDays": prev_days,
+                "prevComp": prev_comp,
+                "prevOpp": prev_opp,
+                "prevIsEuro": prev_is_euro,
+                "prevWasAway": prev_was_away,
+                "nextGapDays": next_days,
+                "nextComp": next_comp,
+                "nextOpp": next_opp,
+                "nextIsEuro": next_is_euro,
+                "alert": "；".join(alerts) if alerts else None,
+                "cups": nearby_cups[:3],
+            }
+
+        h_gap = calc_gaps(h_cid)
+        a_gap = calc_gaps(a_cid)
+        h_rest, h_next_gap, h_next_opp = h_gap["restDays"], h_gap["nextGapDays"], h_gap["nextOpp"]
+        a_rest, a_next_gap, a_next_opp = a_gap["restDays"], a_gap["nextGapDays"], a_gap["nextOpp"]
 
         # FIFA squad & coach ratings
         h_club = club_map.get(h_cid) or {}
@@ -876,9 +1335,18 @@ def build_match_hub(refresh: bool = False) -> None:
         h_form_str, h_form_adj = form_score_delta(recent_results_by_club[h_cid], m["homeFormRaw"])
         a_form_str, a_form_adj = form_score_delta(recent_results_by_club[a_cid], m["awayFormRaw"])
 
-        # Fatigue factor
-        h_fatigue = -0.07 if (h_rest is not None and h_rest <= 3) else 0.0
-        a_fatigue = -0.07 if (a_rest is not None and a_rest <= 3) else 0.0
+        # Cross-competition fatigue factor (extra weight for midweek European away travel)
+        h_fatigue = 0.0
+        if h_rest is not None and h_rest <= 3:
+            h_fatigue = -0.095 if (h_gap["prevIsEuro"] and h_gap["prevWasAway"]) else (-0.08 if h_gap["prevIsEuro"] else -0.065)
+        elif h_rest == 4 and h_gap["prevIsEuro"]:
+            h_fatigue = -0.03
+
+        a_fatigue = 0.0
+        if a_rest is not None and a_rest <= 3:
+            a_fatigue = -0.095 if (a_gap["prevIsEuro"] and a_gap["prevWasAway"]) else (-0.08 if a_gap["prevIsEuro"] else -0.065)
+        elif a_rest == 4 and a_gap["prevIsEuro"]:
+            a_fatigue = -0.03
 
         h_attack_edge = ((h_att * 0.62 + h_mid * 0.38 + h_coach_ovr * 0.12) - (a_def * 0.68 + a_mid * 0.32 + a_coach_ovr * 0.10)) / 14.5
         a_attack_edge = ((a_att * 0.62 + a_mid * 0.38 + a_coach_ovr * 0.12) - (h_def * 0.68 + h_mid * 0.32 + h_coach_ovr * 0.10)) / 14.5
@@ -1031,6 +1499,16 @@ def build_match_hub(refresh: bool = False) -> None:
                     "awayNextGapDays": a_next_gap,
                     "homeNextOpponent": h_next_opp,
                     "awayNextOpponent": a_next_opp,
+                    "homePrevCompetition": h_gap["prevComp"],
+                    "awayPrevCompetition": a_gap["prevComp"],
+                    "homePrevOpponent": h_gap["prevOpp"],
+                    "awayPrevOpponent": a_gap["prevOpp"],
+                    "homeNextCompetition": h_gap["nextComp"],
+                    "awayNextCompetition": a_gap["nextComp"],
+                    "homeCrossCompAlert": h_gap["alert"],
+                    "awayCrossCompAlert": a_gap["alert"],
+                    "homeCrossCompMatches": h_gap["cups"],
+                    "awayCrossCompMatches": a_gap["cups"],
                 },
                 "odds": odds,
                 "prediction": prediction,
@@ -1049,11 +1527,16 @@ def build_match_hub(refresh: bool = False) -> None:
             }
         )
 
-    # Group player cards by clubId for live starter injury/suspension evaluation
+    # Group player cards by clubId for live starter injury/suspension & official XI rotation evaluation
     cards_by_club: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for c_obj in card_by_id.values():
         if c_obj.get("role") == "player":
             cards_by_club[c_obj["clubId"]].append(c_obj)
+
+    # Fetch ESPN official confirmed lineups for imminent pre-match (<=3.5h) & live matches before AI calibration
+    lineup_cnt = fetch_official_lineups_for_imminent_matches(final_matches, cards_by_club, refresh=refresh)
+    if lineup_cnt > 0:
+        print(f"[MatchHub] Attached official ESPN confirmed starting XIs for {lineup_cnt} imminent/live matches.")
 
     # Closed-Loop Post-Match AI Comparison, Root-Cause Summarization & Experience Feedback Calibration
     ai_review_summary = run_closed_loop_review_and_calibration(

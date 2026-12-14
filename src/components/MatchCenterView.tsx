@@ -1125,6 +1125,28 @@ export const MatchCenterView: React.FC<MatchCenterViewProps> = ({
                                         ✗出入
                                       </span>
                                     )
+                                  ) : m.odds.marketSignals?.movementLevel === 'sharp' ? (
+                                    <span
+                                      className="px-1 rounded bg-rose-500/20 text-rose-300 font-bold shrink-0"
+                                      title={m.odds.marketSignals.summaryZh}
+                                    >
+                                      临场变盘
+                                    </span>
+                                  ) : m.scheduleContext.homeCrossCompAlert ||
+                                    m.scheduleContext.awayCrossCompAlert ? (
+                                    <span
+                                      className="px-1 rounded bg-fuchsia-500/20 text-fuchsia-300 font-bold shrink-0"
+                                      title={
+                                        [
+                                          m.scheduleContext.homeCrossCompAlert,
+                                          m.scheduleContext.awayCrossCompAlert,
+                                        ]
+                                          .filter(Boolean)
+                                          .join(' ｜ ')
+                                      }
+                                    >
+                                      欧战/杯赛
+                                    </span>
                                   ) : m.prediction.baselinePickCode &&
                                     m.prediction.baselinePickCode !== m.prediction.pickCode ? (
                                     <span

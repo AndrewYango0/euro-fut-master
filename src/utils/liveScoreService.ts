@@ -1,11 +1,17 @@
 import {
+  ConfirmedStarterEntry,
+  FutCard,
   LeagueId,
+  MarketOddsSignals,
   MatchItem,
+  MatchOfficialLineups,
+  MatchPrediction,
   MatchSettlement,
   MatchStatus,
   MatchTechStats,
   MatchTimelineEvent,
   SimOutcomeCode,
+  TeamOfficialLineup,
 } from '../types/football';
 
 const TOP5_LEAGUE_IDS: LeagueId[] = ['eng.1', 'esp.1', 'ita.1', 'ger.1', 'fra.1'];
@@ -49,6 +55,84 @@ function settleLiveMatch(
     asianResult,
     ouResult,
     htFt: `${htZh}${ftZh}`,
+  };
+}
+
+function computeMarketSignalsClient(
+  openOdds: [number, number, number],
+  closeOdds: [number, number, number],
+  asianOpenLine: number,
+  asianCloseLine: number
+): MarketOddsSignals {
+  const [oh, od, oa] = openOdds.map((v) => Math.max(1.02, v));
+  const [ch, cd, ca] = closeOdds.map((v) => Math.max(1.02, v));
+  const invO = 1 / oh + 1 / od + 1 / oa;
+  const invC = 1 / ch + 1 / cd + 1 / ca;
+  const openImp: [number, number, number] = [
+    Number((((1 / oh) / invO) * 100).toFixed(1)),
+    Number((((1 / od) / invO) * 100).toFixed(1)),
+    Number((((1 / oa) / invO) * 100).toFixed(1)),
+  ];
+  const closeImp: [number, number, number] = [
+    Number((((1 / ch) / invC) * 100).toFixed(1)),
+    Number((((1 / cd) / invC) * 100).toFixed(1)),
+    Number((((1 / ca) / invC) * 100).toFixed(1)),
+  ];
+  const shift: [number, number, number] = [
+    Number((closeImp[0] - openImp[0]).toFixed(1)),
+    Number((closeImp[1] - openImp[1]).toFixed(1)),
+    Number((closeImp[2] - openImp[2]).toFixed(1)),
+  ];
+  const ahShift = Number((asianCloseLine - asianOpenLine).toFixed(2));
+  const sides: ('home' | 'draw' | 'away')[] = ['home', 'draw', 'away'];
+  const sideZh = { home: '主胜', draw: '平局', away: '客胜' };
+
+  let maxIdx = 0;
+  let minIdx = 0;
+  for (let i = 1; i < 3; i++) {
+    if (shift[i] > shift[maxIdx]) maxIdx = i;
+    if (shift[i] < shift[minIdx]) minIdx = i;
+  }
+
+  let steamSide: 'home' | 'draw' | 'away' | null = null;
+  let fadeSide: 'home' | 'draw' | 'away' | null = null;
+  if (shift[maxIdx] >= 1.8 || (maxIdx === 0 && ahShift <= -0.25) || (maxIdx === 2 && ahShift >= 0.25)) {
+    steamSide = sides[maxIdx];
+  }
+  if (shift[minIdx] <= -1.8 || closeOdds[minIdx] - openOdds[minIdx] >= 0.18) {
+    fadeSide = sides[minIdx];
+  }
+
+  const absMax = Math.max(Math.abs(shift[0]), Math.abs(shift[1]), Math.abs(shift[2]));
+  const movementLevel: 'sharp' | 'moderate' | 'stable' =
+    absMax >= 3.5 || Math.abs(ahShift) >= 0.5
+      ? 'sharp'
+      : absMax >= 1.8 || Math.abs(ahShift) >= 0.25
+      ? 'moderate'
+      : 'stable';
+
+  let summaryZh = '初盘至即盘指数走势平稳，市场共识未见剧烈分歧';
+  if (movementLevel !== 'stable') {
+    const parts: string[] = [];
+    if (steamSide) {
+      const idx = sides.indexOf(steamSide);
+      parts.push(`${sideZh[steamSide]}临场受捧(隐含概率${shift[idx] >= 0 ? '+' : ''}${shift[idx]}%)`);
+    }
+    if (fadeSide && fadeSide !== steamSide) {
+      const idx = sides.indexOf(fadeSide);
+      parts.push(`${sideZh[fadeSide]}逆势升赔退热(${shift[idx] >= 0 ? '+' : ''}${shift[idx]}%)`);
+    }
+    if (parts.length > 0) summaryZh = parts.join('；');
+  }
+
+  return {
+    openImpliedProb: openImp,
+    probShift: shift,
+    asianLineShift: ahShift,
+    steamSide,
+    fadeSide,
+    movementLevel,
+    summaryZh,
   };
 }
 
@@ -285,7 +369,7 @@ export async function fetchLiveEspnUpdatesForDates(
                 );
               }
 
-              // Live Euro Odds update if provided
+              // Live Euro Odds update (including open->close drift signals) if provided
               const rawOdds = comp?.odds?.[0];
               if (rawOdds && prev) {
                 const ml = rawOdds.moneyline || {};
@@ -295,12 +379,15 @@ export async function fetchLiveEspnUpdatesForDates(
                   americanToDec(rawOdds?.drawOdds?.moneyLine);
                 const ac = americanToDec(ml?.away?.close?.odds);
                 if (hc && dc && ac) {
+                  const ho = americanToDec(ml?.home?.open?.odds) || prev.odds.euro.open[0] || hc;
+                  const do_ = americanToDec(ml?.draw?.open?.odds) || prev.odds.euro.open[1] || dc;
+                  const ao = americanToDec(ml?.away?.open?.odds) || prev.odds.euro.open[2] || ac;
                   const inv = 1 / hc + 1 / dc + 1 / ac;
                   patch.odds = {
                     ...prev.odds,
                     source: 'espn_sportsbook',
                     euro: {
-                      ...prev.odds.euro,
+                      open: [ho, do_, ao],
                       close: [hc, dc, ac],
                       impliedProb: [
                         Number(((1 / hc / inv) * 100).toFixed(1)),
@@ -309,6 +396,12 @@ export async function fetchLiveEspnUpdatesForDates(
                       ],
                       returnRate: Number(((1 / inv) * 100).toFixed(1)),
                     },
+                    marketSignals: computeMarketSignalsClient(
+                      [ho, do_, ao],
+                      [hc, dc, ac],
+                      prev.odds.asian.openLine,
+                      prev.odds.asian.closeLine
+                    ),
                   };
                 }
               }
@@ -333,5 +426,247 @@ export async function fetchLiveEspnUpdatesForDates(
     liveCount,
     fetchedAt: new Date().toLocaleTimeString('zh-CN', { hour12: false }),
     online: anySuccess,
+  };
+}
+
+function normPlayerName(raw: string | undefined | null): string {
+  return (raw || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+}
+
+function buildTeamOfficialLineupClient(
+  rosterNode: any,
+  clubPlayers: FutCard[]
+): TeamOfficialLineup {
+  const sorted = [...clubPlayers].sort((a, b) => b.ovr - a.ovr);
+  const gks = sorted.filter((p) => p.position === 'GK');
+  const outfield = sorted.filter((p) => p.position !== 'GK');
+  const bestXi = gks.length > 0 ? [gks[0], ...outfield.slice(0, 10)] : sorted.slice(0, 11);
+  const bestAvg =
+    bestXi.length > 0
+      ? Number((bestXi.reduce((s, p) => s + p.ovr, 0) / bestXi.length).toFixed(1))
+      : null;
+  const bestIdSet = new Set(bestXi.map((p) => p.id));
+
+  const byEspnId = new Map<string, FutCard>();
+  const byName = new Map<string, FutCard>();
+  for (const p of clubPlayers) {
+    const parts = p.id.split('_');
+    if (parts.length >= 3) byEspnId.set(parts[parts.length - 1], p);
+    const k1 = normPlayerName(p.name);
+    const k2 = normPlayerName(p.shortName);
+    if (k1) byName.set(k1, p);
+    if (k2) byName.set(k2, p);
+  }
+
+  const rawRoster: any[] = Array.isArray(rosterNode?.roster) ? rosterNode.roster : [];
+  const rawStarters = rawRoster.filter((x) => Boolean(x?.starter));
+  if (rawStarters.length < 9) {
+    return {
+      confirmed: false,
+      formation: rosterNode?.formation || null,
+      starters: [],
+      confirmedAvgOvr: null,
+      bestAvgOvr: bestAvg,
+      ovrDrop: 0,
+      rotatedCoreCount: 0,
+      rotatedCoreNames: [],
+      missingKeyRoles: [],
+      rotationLevel: 'full_strength',
+      summaryZh: '官方首发尚未公布（通常于赛前 45~60 分钟发布）',
+    };
+  }
+
+  const starters: ConfirmedStarterEntry[] = [];
+  const confirmedCardIds = new Set<string>();
+  const ovrVals: number[] = [];
+
+  for (const st of rawStarters.slice(0, 11)) {
+    const ath = st?.athlete || {};
+    const aid = String(ath?.id || '');
+    const dispName = String(ath?.displayName || ath?.shortName || '首发球员').trim();
+    let posAbbr = String(st?.position?.abbreviation || '').toUpperCase();
+    if (posAbbr === 'G') posAbbr = 'GK';
+    const jersey = String(st?.jersey || '');
+
+    const matched =
+      byEspnId.get(aid) ||
+      byName.get(normPlayerName(dispName)) ||
+      byName.get(normPlayerName(ath?.shortName)) ||
+      null;
+
+    if (matched) {
+      confirmedCardIds.add(matched.id);
+      ovrVals.push(matched.ovr);
+    } else {
+      ovrVals.push(Math.max(64, (bestAvg ?? 75) - 7.5));
+    }
+
+    starters.push({
+      espnId: aid,
+      cardId: matched ? matched.id : null,
+      name: matched ? matched.nameZh || matched.shortName : dispName,
+      position: matched ? matched.position : posAbbr || 'MF',
+      jersey,
+      ovr: matched ? matched.ovr : null,
+      isRegularCore: Boolean(matched && bestIdSet.has(matched.id)),
+    });
+  }
+
+  const confirmedAvg = Number(
+    (ovrVals.reduce((s, v) => s + v, 0) / Math.max(1, ovrVals.length)).toFixed(1)
+  );
+  const ovrDrop = Number((confirmedAvg - (bestAvg ?? confirmedAvg)).toFixed(1));
+  const missingCore = bestXi
+    .filter((p) => !confirmedCardIds.has(p.id))
+    .sort((a, b) => b.ovr - a.ovr);
+  const rotatedCoreNames = missingCore.slice(0, 5).map((p) => p.nameZh || p.shortName);
+  const rotatedCoreCount = missingCore.length;
+
+  const missingKeyRoles: string[] = [];
+  if (gks[0] && !confirmedCardIds.has(gks[0].id) && gks[0].ovr >= 75) {
+    missingKeyRoles.push(`主力门将缺阵(${gks[0].nameZh || gks[0].shortName})`);
+  }
+  const topAtt = bestXi.find((p) => p.positionGroup === 'FWD');
+  if (topAtt && !confirmedCardIds.has(topAtt.id) && topAtt.ovr >= 78) {
+    missingKeyRoles.push(`锋线头牌缺席(${topAtt.nameZh || topAtt.shortName})`);
+  }
+  const topMid = bestXi.find((p) => p.positionGroup === 'MID');
+  if (topMid && !confirmedCardIds.has(topMid.id) && topMid.ovr >= 78) {
+    missingKeyRoles.push(`中场核心缺席(${topMid.nameZh || topMid.shortName})`);
+  }
+  const topDef = bestXi.find((p) => p.positionGroup === 'DEF');
+  if (topDef && !confirmedCardIds.has(topDef.id) && topDef.ovr >= 78) {
+    missingKeyRoles.push(`防线统帅缺席(${topDef.nameZh || topDef.shortName})`);
+  }
+
+  let rotationLevel: 'full_strength' | 'minor' | 'heavy' = 'full_strength';
+  let summaryZh = `官方首发全主力出战（首发均评 ${confirmedAvg.toFixed(1)} vs 理论最强 ${(bestAvg ?? confirmedAvg).toFixed(1)}）`;
+  if (rotatedCoreCount >= 4 || ovrDrop <= -2.4) {
+    rotationLevel = 'heavy';
+    summaryZh = `官方首发大轮换：${rotatedCoreCount}名常规主力缺席（${rotatedCoreNames.slice(0, 3).join('、')}），首发均评较最强阵降 ${ovrDrop.toFixed(1)}`;
+  } else if (rotatedCoreCount >= 2 || ovrDrop <= -1.0 || missingKeyRoles.length >= 1) {
+    rotationLevel = 'minor';
+    summaryZh = `官方首发局部轮换：${rotatedCoreCount}名主力未首发（${rotatedCoreNames.slice(0, 2).join('、') || '常规微调'}），均评变化 ${ovrDrop >= 0 ? '+' : ''}${ovrDrop.toFixed(1)}`;
+  }
+
+  return {
+    confirmed: true,
+    formation: rosterNode?.formation || null,
+    starters,
+    confirmedAvgOvr: confirmedAvg,
+    bestAvgOvr: bestAvg,
+    ovrDrop,
+    rotatedCoreCount,
+    rotatedCoreNames,
+    missingKeyRoles: missingKeyRoles.slice(0, 3),
+    rotationLevel,
+    summaryZh,
+  };
+}
+
+/**
+ * Fetches confirmed official starting XIs directly from ESPN summary API (typically available 45-60 mins before kickoff).
+ */
+export async function fetchOfficialLineupForMatch(
+  match: MatchItem,
+  homeSquad: FutCard[],
+  awaySquad: FutCard[]
+): Promise<{ lineups: MatchOfficialLineups | null; error?: string }> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 9000);
+  try {
+    const url = `https://site.api.espn.com/apis/site/v2/sports/soccer/${match.leagueId}/summary?event=${match.id}`;
+    const res = await fetch(url, { signal: controller.signal });
+    if (!res.ok) {
+      return { lineups: null, error: `ESPN 接口返回 HTTP ${res.status}` };
+    }
+    const data = await res.json();
+    const rosters: any[] = Array.isArray(data?.rosters) ? data.rosters : [];
+    if (rosters.length < 2) {
+      return { lineups: null, error: 'ESPN 暂未发布本场官方首发名单（通常赛前 45~60 分钟公布）' };
+    }
+    const hNode = rosters.find((r) => r?.homeAway === 'home') || rosters[0];
+    const aNode = rosters.find((r) => r?.homeAway === 'away') || rosters[1];
+
+    const home = buildTeamOfficialLineupClient(hNode, homeSquad);
+    const away = buildTeamOfficialLineupClient(aNode, awaySquad);
+    const nowStr = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+
+    return {
+      lineups: {
+        fetchedAt: nowStr,
+        source: 'espn_summary',
+        home,
+        away,
+      },
+    };
+  } catch {
+    return { lineups: null, error: '拉取官方首发超时或网络受限，请稍后重试' };
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+/**
+ * Computes a live client-side AI win-rate adjustment preview when official starting XIs reveal major rotation.
+ */
+export function computeLiveLineupAdjustedPreview(
+  pred: MatchPrediction,
+  lineups: MatchOfficialLineups
+): {
+  homeWinProb: number;
+  drawProb: number;
+  awayWinProb: number;
+  shiftNote: string;
+  bankerVetoed: boolean;
+} | null {
+  if (!lineups.home.confirmed && !lineups.away.confirmed) return null;
+  const hDelta = lineups.home.confirmed
+    ? Math.max(-14, Math.min(4, lineups.home.ovrDrop * 2.6 - lineups.home.missingKeyRoles.length * 2.0))
+    : 0;
+  const aDelta = lineups.away.confirmed
+    ? Math.max(-14, Math.min(4, lineups.away.ovrDrop * 2.6 - lineups.away.missingKeyRoles.length * 2.0))
+    : 0;
+  const netShift = Number((hDelta - aDelta).toFixed(1));
+  if (Math.abs(netShift) < 0.8 && lineups.home.rotationLevel === 'full_strength' && lineups.away.rotationLevel === 'full_strength') {
+    return {
+      homeWinProb: pred.homeWinProb,
+      drawProb: pred.drawProb,
+      awayWinProb: pred.awayWinProb,
+      shiftNote: '双方基本全主力出战，临场胜率与赛前推演高度一致',
+      bankerVetoed: false,
+    };
+  }
+
+  const rawH = Math.max(5, pred.homeWinProb + netShift * 0.78);
+  const rawA = Math.max(5, pred.awayWinProb - netShift * 0.78);
+  const rawD = Math.max(12, pred.drawProb + (Math.abs(netShift) >= 4 ? 1.5 : 0));
+  const sum = rawH + rawD + rawA;
+  const hw = Number(((rawH / sum) * 100).toFixed(1));
+  const dr = Number(((rawD / sum) * 100).toFixed(1));
+  const aw = Number((100 - hw - dr).toFixed(1));
+
+  const bankerVetoed =
+    Boolean(pred.isBanker) &&
+    ((pred.pickCode === '3' && lineups.home.rotationLevel === 'heavy') ||
+      (pred.pickCode === '0' && lineups.away.rotationLevel === 'heavy'));
+
+  const shiftNote =
+    netShift <= -1.5
+      ? `主队轮换折损更重，临场校准主胜胜率 ${hw >= pred.homeWinProb ? '+' : ''}${(hw - pred.homeWinProb).toFixed(1)}%${bankerVetoed ? '（触发稳胆大轮换预警）' : ''}`
+      : netShift >= 1.5
+      ? `客队轮换折损更重，临场校准主胜胜率 +${(hw - pred.homeWinProb).toFixed(1)}%${bankerVetoed ? '（触发稳胆大轮换预警）' : ''}`
+      : '官方首发存在局部轮换，临场胜率微调';
+
+  return {
+    homeWinProb: hw,
+    drawProb: dr,
+    awayWinProb: aw,
+    shiftNote,
+    bankerVetoed,
   };
 }

@@ -250,6 +250,16 @@ export type MatchStatus = 'pre' | 'in' | 'post';
 
 export type SimOutcomeCode = '3' | '1' | '0';
 
+export interface MarketOddsSignals {
+  openImpliedProb: [number, number, number];   // 初盘去水隐含概率 [主%, 平%, 客%]
+  probShift: [number, number, number];         // 即盘 - 初盘 隐含概率变动 [Δ主%, Δ平%, Δ客%]
+  asianLineShift: number;                      // 亚盘盘口变动 (closeLine - openLine, 负=主升盘, 正=主退盘)
+  steamSide: 'home' | 'draw' | 'away' | null;  // 临场降赔/升盘资金热捧方向
+  fadeSide: 'home' | 'draw' | 'away' | null;   // 临场逆势升赔/退盘预警方向
+  movementLevel: 'sharp' | 'moderate' | 'stable';
+  summaryZh: string;                           // 中文盘口异动总结
+}
+
 export interface MatchOdds {
   source: 'espn_sportsbook' | 'model_calibrated';
   provider: string;
@@ -273,6 +283,7 @@ export interface MatchOdds {
     openOdds: [number, number];             // [Over, Under]
     closeOdds: [number, number];            // [Over, Under]
   };
+  marketSignals?: MarketOddsSignals;
 }
 
 export interface ExactScoreProb {
@@ -303,6 +314,8 @@ export interface MatchPrediction {
   baselinePickLabel?: string;
   appliedExperiences?: string[];
   riskTags?: string[];
+  marketWeightUsed?: number;
+  lineupAdjusted?: boolean;
 }
 
 export interface MatchSettlement {
@@ -330,6 +343,17 @@ export interface MatchTechStats {
   fouls: [number, number];
 }
 
+export interface CrossCompFixtureItem {
+  competition: string;                      // e.g. '欧冠' | '欧联' | '英联杯' | '国王杯'
+  isEuropean: boolean;
+  dateBj: string;
+  opponent: string;
+  isHome: boolean;
+  gapDays: number;                          // 距本场间隔天数 (正数)
+  direction: 'prev' | 'next';
+  scoreText?: string | null;
+}
+
 export interface MatchScheduleContext {
   homeRestDays: number | null;
   awayRestDays: number | null;
@@ -337,6 +361,47 @@ export interface MatchScheduleContext {
   awayNextGapDays: number | null;
   homeNextOpponent: string | null;
   awayNextOpponent: string | null;
+  homePrevCompetition?: string | null;      // 上战若为欧战/杯赛则标注赛事名
+  awayPrevCompetition?: string | null;
+  homePrevOpponent?: string | null;
+  awayPrevOpponent?: string | null;
+  homeNextCompetition?: string | null;      // 下战若为欧战/杯赛则标注赛事名
+  awayNextCompetition?: string | null;
+  homeCrossCompAlert?: string | null;       // 跨赛事双赛疲劳/留力预警文案
+  awayCrossCompAlert?: string | null;
+  homeCrossCompMatches?: CrossCompFixtureItem[];
+  awayCrossCompMatches?: CrossCompFixtureItem[];
+}
+
+export interface ConfirmedStarterEntry {
+  espnId: string;
+  cardId: string | null;
+  name: string;
+  position: string;
+  jersey: string;
+  ovr: number | null;
+  isRegularCore: boolean;
+}
+
+export interface TeamOfficialLineup {
+  confirmed: boolean;
+  formation: string | null;
+  starters: ConfirmedStarterEntry[];
+  confirmedAvgOvr: number | null;
+  bestAvgOvr: number | null;
+  ovrDrop: number;                          // 负数表示比理论最强首发均评低
+  rotatedCoreCount: number;                 // 轮休/缺阵的主力核心人数
+  rotatedCoreNames: string[];               // 缺席/轮休的大牌名单
+  missingKeyRoles: string[];                // 如 ['主力门将缺阵', '锋线头牌轮休']
+  rotationLevel: 'full_strength' | 'minor' | 'heavy';
+  summaryZh: string;
+}
+
+export interface MatchOfficialLineups {
+  fetchedAt: string;
+  source: 'espn_summary';
+  home: TeamOfficialLineup;
+  away: TeamOfficialLineup;
 }
 
 export interface MatchItem {
@@ -379,6 +444,7 @@ export interface MatchItem {
   settlement: MatchSettlement | null;
   events: MatchTimelineEvent[];
   stats: MatchTechStats | null;
+  officialLineups?: MatchOfficialLineups | null;
 }
 
 export interface StandingRow {

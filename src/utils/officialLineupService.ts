@@ -1029,10 +1029,33 @@ function recalculatePredictionFromOfficial(
   const aMidDelta = aRot.midRating - aRot.projectedMidRating;
   const aDefDelta = aRot.defRating - aRot.projectedDefRating;
 
+  // Extra structural penalty when #1 GK or top ATT/MID/DEF core (>=78 OVR) is rotated out
+  const countKeyRoleLoss = (rot: OfficialRotationDiff): number => {
+    const missing = [...rot.rotatedToBench, ...rot.rotatedOutOfSquad];
+    let penalty = 0;
+    if (missing.some((p) => p.position === 'GK' && p.ovr >= 75)) penalty += 1.4;
+    if (missing.some((p) => p.positionGroup === 'FWD' && p.ovr >= 79)) penalty += 1.1;
+    if (missing.some((p) => p.positionGroup === 'MID' && p.ovr >= 79)) penalty += 0.9;
+    if (missing.some((p) => p.positionGroup === 'DEF' && p.ovr >= 79)) penalty += 0.8;
+    return Math.min(3.5, penalty);
+  };
+  const hKeyLoss = countKeyRoleLoss(hRot);
+  const aKeyLoss = countKeyRoleLoss(aRot);
+
   const homeGoalDriver =
-    hRot.ovrDelta * 0.45 + hAttDelta * 0.3 + hMidDelta * 0.15 - aDefDelta * 0.22;
+    hRot.ovrDelta * 0.45 +
+    hAttDelta * 0.3 +
+    hMidDelta * 0.15 -
+    aDefDelta * 0.22 -
+    hKeyLoss * 0.42 +
+    aKeyLoss * 0.25;
   const awayGoalDriver =
-    aRot.ovrDelta * 0.45 + aAttDelta * 0.3 + aMidDelta * 0.15 - hDefDelta * 0.22;
+    aRot.ovrDelta * 0.45 +
+    aAttDelta * 0.3 +
+    aMidDelta * 0.15 -
+    hDefDelta * 0.22 -
+    aKeyLoss * 0.42 +
+    hKeyLoss * 0.25;
 
   const homeXg = Number(
     Math.max(0.28, Math.min(4.2, base.homeXg * Math.exp(homeGoalDriver * 0.055))).toFixed(2)
