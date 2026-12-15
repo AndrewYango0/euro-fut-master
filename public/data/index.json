@@ -1,6 +1,6 @@
 {
   "latestMonth": "2026-12",
-  "matchHubGeneratedAt": "2026-12-15T07:09:33.864092+00:00",
+  "matchHubGeneratedAt": "2026-12-15T08:54:46.677616+00:00",
   "availableMonths": [
     {
       "month": "2026-12",
@@ -54,7 +54,7 @@
       "weeklyIntel": null
     }
   ],
-  "aiReviewGeneratedAt": "2026-12-15T07:09:33.864092+00:00",
-  "teamFormationsGeneratedAt": "2026-12-15T07:09:35.471407+00:00",
-  "systemLogsGeneratedAt": "2026-12-15T07:02:37.599376+00:00"
+  "aiReviewGeneratedAt": "2026-12-15T08:54:46.677616+00:00",
+  "teamFormationsGeneratedAt": "2026-12-15T08:54:48.399983+00:00",
+  "systemLogsGeneratedAt": "2026-12-15T08:54:48.458706+00:00"
 }
