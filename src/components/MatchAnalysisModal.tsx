@@ -668,12 +668,14 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
                         {match.prediction.pickLabel}】
                       </span>
                     )}
-                  {lastPredictionTimeInfo && lastPredictionTimeInfo.shortBj !== '--' && (
+                  {lastPredictionTimeInfo && (
                     <span
                       title={lastPredictionTimeInfo.tooltip}
                       className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-950/90 border border-slate-700/80 text-slate-300 text-[10px] font-mono"
                     >
-                      最后推演 {lastPredictionTimeInfo.shortBj} · {lastPredictionTimeInfo.stageTag}
+                      {lastPredictionTimeInfo.timestampIso
+                        ? `最后推演 ${lastPredictionTimeInfo.shortBj} · ${lastPredictionTimeInfo.stageTag}`
+                        : `${lastPredictionTimeInfo.stageTag} · ${lastPredictionTimeInfo.shortBj}`}
                     </span>
                   )}
                 </div>

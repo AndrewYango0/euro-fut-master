@@ -117,6 +117,30 @@ def clamp_float(val: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, val))
 
 
+def parse_iso_utc(raw: Any) -> datetime | None:
+    if not raw or not isinstance(raw, str):
+        return None
+    s = raw.strip()
+    if not s:
+        return None
+    try:
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except ValueError:
+        return None
+
+
+def is_strictly_pre_kickoff(ts_raw: Any, kickoff_raw: Any) -> bool:
+    """Returns True ONLY when the prediction timestamp is strictly earlier than match kickoff."""
+    dt_ts = parse_iso_utc(ts_raw)
+    dt_ko = parse_iso_utc(kickoff_raw)
+    if dt_ts is None or dt_ko is None:
+        return False
+    return dt_ts < dt_ko
+
+
 def poisson_pmf(k: int, lam: float) -> float:
     return (lam ** k) * math.exp(-lam) / math.factorial(k)
 
@@ -1096,7 +1120,8 @@ def run_closed_loop_review_and_calibration(
        upcoming (`pre` / `in`) matches and freezes their pre-match snapshots.
     4. Writes `public/data/ai_review_ledger.json` and returns summary metadata.
     """
-    now_iso = datetime.now(timezone.utc).isoformat()
+    now_utc = datetime.now(timezone.utc)
+    now_iso = now_utc.isoformat()
     existing_ledger = load_existing_review_ledger(output_dir)
     saved_snapshots: dict[str, Any] = dict(existing_ledger.get("prematchSnapshots") or {})
 
@@ -1208,16 +1233,23 @@ def run_closed_loop_review_and_calibration(
                 use_live_context=False,
             )
 
-            if snap and isinstance(snap.get("prediction"), dict):
-                eval_pred = dict(snap["prediction"])
-                eval_pred["predictedAt"] = eval_pred.get("predictedAt") or snap.get("capturedAt") or now_iso
-                eval_pred["predictionStage"] = eval_pred.get("predictionStage") or (
+            snap_pred = snap.get("prediction") if isinstance(snap, dict) else None
+            snap_ts = (
+                (snap_pred.get("predictedAt") if isinstance(snap_pred, dict) else None)
+                or (snap.get("capturedAt") if isinstance(snap, dict) else None)
+            )
+            if isinstance(snap_pred, dict) and is_strictly_pre_kickoff(snap_ts, m.get("kickoffUtc")):
+                eval_pred = dict(snap_pred)
+                eval_pred["predictedAt"] = snap_ts
+                eval_pred["predictionStage"] = (
                     "official_lineup" if eval_pred.get("lineupAdjusted") else "frozen_prematch"
                 )
                 snap_src = "frozen_prematch"
             else:
                 eval_pred = dict(cal_pred)
-                eval_pred["predictedAt"] = now_iso
+                # Walk-forward historical replay has NO authentic pre-kickoff timestamp;
+                # never stamp a post-match run time onto an already-finished match!
+                eval_pred["predictedAt"] = None
                 eval_pred["predictionStage"] = "walk_forward"
                 snap_src = "walk_forward"
 
@@ -1452,11 +1484,15 @@ def run_closed_loop_review_and_calibration(
     upcoming_calibrated_count = 0
     upcoming_modified_picks = 0
 
-    # Keep snapshots for recent completed matches (last 250) + all active upcoming matches
-    recent_completed_ids = {m["id"] for m in post_matches[-250:]}
-    for mid in recent_completed_ids:
-        if mid in saved_snapshots:
-            active_snapshots[mid] = saved_snapshots[mid]
+    # Keep ONLY authentic strictly-pre-kickoff snapshots for recent completed matches (last 250)
+    post_by_id = {m["id"]: m for m in post_matches[-250:]}
+    for mid, pm in post_by_id.items():
+        snap_item = saved_snapshots.get(mid)
+        if not isinstance(snap_item, dict):
+            continue
+        snap_ts = (snap_item.get("prediction") or {}).get("predictedAt") or snap_item.get("capturedAt")
+        if is_strictly_pre_kickoff(snap_ts, pm.get("kickoffUtc")):
+            active_snapshots[mid] = snap_item
 
     for m in active_matches:
         mid = m["id"]
@@ -1480,19 +1516,25 @@ def run_closed_loop_review_and_calibration(
             away_players=cards_by_club.get(a_cid, []),
             use_live_context=True,
         )
-        cal_pred["predictedAt"] = now_iso
-        cal_pred["predictionStage"] = "official_lineup" if cal_pred.get("lineupAdjusted") else "pipeline"
+
+        # Hard Pre-Kickoff Time Gate: NEVER create or overwrite a prematch snapshot after kickoff,
+        # even if local cached scoreboard files still report status == 'pre'!
+        dt_ko = parse_iso_utc(m.get("kickoffUtc"))
+        is_before_kickoff = dt_ko is not None and now_utc < dt_ko
 
         existing_snap = saved_snapshots.get(mid)
         existing_snap_pred = existing_snap.get("prediction") if isinstance(existing_snap, dict) else None
-        should_refresh_snapshot = (
-            m["status"] == "pre"
-            or not isinstance(existing_snap_pred, dict)
-            or (bool(cal_pred.get("lineupAdjusted")) and not bool(existing_snap_pred.get("lineupAdjusted")))
+        existing_snap_ts = (
+            (existing_snap_pred.get("predictedAt") if isinstance(existing_snap_pred, dict) else None)
+            or (existing_snap.get("capturedAt") if isinstance(existing_snap, dict) else None)
+        )
+        has_valid_prematch_snap = isinstance(existing_snap_pred, dict) and is_strictly_pre_kickoff(
+            existing_snap_ts, m.get("kickoffUtc")
         )
 
-        # Freeze pre-match snapshot for future post-match verification (only overwrite while status == 'pre' or first official XI)
-        if should_refresh_snapshot:
+        if m["status"] == "pre" and is_before_kickoff:
+            cal_pred["predictedAt"] = now_iso
+            cal_pred["predictionStage"] = "official_lineup" if cal_pred.get("lineupAdjusted") else "pipeline"
             m["prediction"] = cal_pred
             h_wi = h_club.get("weeklyIntel") or {}
             a_wi = a_club.get("weeklyIntel") or {}
@@ -1511,14 +1553,20 @@ def run_closed_loop_review_and_calibration(
                     "awayConflict": str(a_wi.get("conflictSeverity") or "none"),
                 },
             }
-        else:
+        elif has_valid_prematch_snap:
             frozen_pred = dict(existing_snap_pred)
-            frozen_pred["predictedAt"] = frozen_pred.get("predictedAt") or existing_snap.get("capturedAt") or now_iso
-            frozen_pred["predictionStage"] = frozen_pred.get("predictionStage") or (
+            frozen_pred["predictedAt"] = existing_snap_ts
+            frozen_pred["predictionStage"] = (
                 "official_lineup" if frozen_pred.get("lineupAdjusted") else "frozen_prematch"
             )
             m["prediction"] = frozen_pred
             active_snapshots[mid] = existing_snap
+        else:
+            # Kickoff has already passed (or live match without prior pre-kickoff snapshot):
+            # do NOT fabricate a post-kickoff prematch snapshot!
+            cal_pred["predictedAt"] = None
+            cal_pred["predictionStage"] = "walk_forward"
+            m["prediction"] = cal_pred
 
         upcoming_calibrated_count += 1
         if m["prediction"]["pickCode"] != baseline_pred["pickCode"]:

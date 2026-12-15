@@ -341,13 +341,15 @@ async function fetchRawEspnMatchRosters(
       (!isAtOrPastFinalCutoff ? starterTokenList(awayParsed) : undefined);
 
     const nowMs = Date.now();
+    const kickoffMs = Date.parse(match.kickoffUtc);
+    const isBeforeKickoff = Number.isFinite(kickoffMs) ? nowMs < kickoffMs : match.status === 'pre';
     const hasAnyOfficial = Boolean(homeParsed?.isOfficial || awayParsed?.isOfficial);
     const recalibratedAtMs =
-      match.status === 'pre' && hasAnyOfficial
+      match.status === 'pre' && isBeforeKickoff && hasAnyOfficial
         ? nowMs
-        : match.status === 'in' && hasAnyOfficial
-        ? prev?.recalibratedAtMs || nowMs
-        : prev?.recalibratedAtMs;
+        : prev?.recalibratedAtMs && (!Number.isFinite(kickoffMs) || prev.recalibratedAtMs < kickoffMs)
+        ? prev.recalibratedAtMs
+        : undefined;
 
     const entry: CachedRawEntry = {
       fetchedAtMs: nowMs,
