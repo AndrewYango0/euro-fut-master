@@ -47,6 +47,7 @@ import {
   formatTimestampBj,
   ResolvedPredictionTimeInfo,
 } from '../utils/predictionTime';
+import { humanizeExperienceBullet, resolveMatchCorrectionReason } from '../utils/correctionReason';
 
 interface MatchAnalysisModalProps {
   match: MatchItem | null;
@@ -720,6 +721,37 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
               </div>
             </div>
 
+            {/* Human-Readable Direction Correction Reason Banner */}
+            {(() => {
+              const correctionReason = resolveMatchCorrectionReason(match);
+              if (!correctionReason) return null;
+              const bp = match.prediction.baselineProbs;
+              return (
+                <div className="pt-2.5 border-t border-emerald-500/25">
+                  <div className="rounded-xl bg-emerald-950/35 border border-emerald-400/35 px-3 py-2.5 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                      <span className="inline-flex items-center gap-1 font-extrabold text-emerald-300">
+                        <BrainCircuit className="w-3.5 h-3.5" />
+                        经验库方向修正原因
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-slate-950/85 border border-emerald-400/35 text-emerald-200 font-bold text-[10px]">
+                        初判【{match.prediction.baselinePickLabel}】→ 修正【
+                        {match.prediction.pickLabel}】
+                      </span>
+                      {bp && (
+                        <span className="text-[10px] text-slate-400 font-mono">
+                          胜平负由 主{bp[0]}%/平{bp[1]}%/客{bp[2]}% → 主
+                          {match.prediction.homeWinProb}%/平{match.prediction.drawProb}%/客
+                          {match.prediction.awayWinProb}%
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-100 leading-relaxed">{correctionReason}</p>
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* Active Experience Lessons & Risk Tags for Upcoming/In-Progress Matches */}
             {((match.prediction.appliedExperiences &&
               match.prediction.appliedExperiences.length > 0) ||
@@ -757,7 +789,7 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
                   match.prediction.appliedExperiences.length > 0 && (
                     <ul className="space-y-0.5 text-slate-300 pl-4 list-disc">
                       {match.prediction.appliedExperiences.map((exp, idx) => (
-                        <li key={idx}>{exp}</li>
+                        <li key={idx}>{humanizeExperienceBullet(exp)}</li>
                       ))}
                     </ul>
                   )}

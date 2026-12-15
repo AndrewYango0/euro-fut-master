@@ -238,13 +238,13 @@ def compute_brier_3way(pred: dict[str, Any], result_code: str) -> float:
     return round((hw - y3) ** 2 + (dr - y1) ** 2 + (aw - y0) ** 2, 4)
 
 
-def compute_effective_squad_adjustment(
+def analyze_squad_intel_adjustment(
     club: dict[str, Any],
     club_players: list[dict[str, Any]],
-) -> tuple[float, list[str]]:
+) -> tuple[float, list[str], dict[str, Any]]:
     """
     Computes live availability & locker-room turmoil adjustment in xG log-space for upcoming fixtures,
-    returning (log_xg_delta, explanatory_notes).
+    returning (log_xg_delta, explanatory_notes, structured_detail).
     """
     notes: list[str] = []
     delta = 0.0
@@ -285,7 +285,581 @@ def compute_effective_squad_adjustment(
         delta -= 0.022
         notes.append(f"{club.get('nameZh', '球队')}内部舆论压力减成")
 
-    return clamp_float(delta, -0.12, 0.0), notes
+    detail = {
+        "missingNames": missing_core[:3],
+        "missingCount": len(missing_core),
+        "conflictSeverity": sev,
+    }
+    return clamp_float(delta, -0.12, 0.0), notes, detail
+
+
+def compute_effective_squad_adjustment(
+    club: dict[str, Any],
+    club_players: list[dict[str, Any]],
+) -> tuple[float, list[str]]:
+    delta, notes, _ = analyze_squad_intel_adjustment(club, club_players)
+    return delta, notes
+
+
+def _format_squad_loss_phrase(
+    team_name: str,
+    side_prefix: str,
+    squad_detail: dict[str, Any],
+    official_lineup: dict[str, Any] | None = None,
+) -> str | None:
+    """Formats a clear, plain-Chinese description of a team's lineup rotation / injury / conflict loss."""
+    ol = official_lineup or {}
+    if ol.get("confirmed"):
+        rot = ol.get("rotationLevel")
+        ol_summary = str(ol.get("summaryZh") or "").strip()
+        if rot == "heavy":
+            return (
+                f"{side_prefix}{team_name}官方首发出现大幅轮换（{ol_summary}）"
+                if ol_summary
+                else f"{side_prefix}{team_name}官方首发大幅轮换，主力战力明显下降"
+            )
+        if rot == "minor" or (ol.get("missingKeyRoles") or []):
+            return (
+                f"{side_prefix}{team_name}官方首发有局部轮换（{ol_summary}）"
+                if ol_summary
+                else f"{side_prefix}{team_name}官方首发缺少关键位置主力"
+            )
+        return None
+
+    missing_names = squad_detail.get("missingNames") or []
+    missing_cnt = int(squad_detail.get("missingCount") or 0)
+    sev = str(squad_detail.get("conflictSeverity") or "none")
+
+    parts: list[str] = []
+    if missing_cnt > 2:
+        parts.append(f"伤停缺阵{'、'.join(missing_names[:2])}等 {missing_cnt} 名核心主力")
+    elif missing_cnt == 2:
+        parts.append(f"伤停缺阵{'、'.join(missing_names[:2])} 2 名主力")
+    elif missing_cnt == 1:
+        parts.append(f"伤停缺阵主力{missing_names[0]}")
+
+    if sev == "conflict":
+        parts.append("且正受更衣室矛盾风波困扰")
+    elif sev == "tension":
+        parts.append("且近期队内舆论压力偏大")
+
+    if not parts:
+        return None
+    return f"{side_prefix}{team_name}{''.join(parts)}"
+
+
+def _format_schedule_phrase(
+    team_name: str,
+    side_prefix: str,
+    rest_days: int | None,
+    prev_comp: str | None,
+    next_gap: int | None,
+    next_comp: str | None,
+    euro_names: set[str],
+) -> str | None:
+    """Formats a plain-Chinese description of cross-competition fatigue or lookahead rotation risk."""
+    has_prev_euro = prev_comp in euro_names and rest_days is not None and rest_days <= 3
+    has_next_euro = next_comp in euro_names and next_gap is not None and next_gap <= 4
+    has_next_tight = next_gap is not None and next_gap <= 3
+
+    if has_prev_euro and has_next_euro:
+        if prev_comp == next_comp:
+            return (
+                f"{side_prefix}{team_name}正处{prev_comp}双赛夹缝期（{rest_days}天前刚踢完，"
+                f"{next_gap}天后又要再战），体能消耗大且联赛存在轮换留力隐患"
+            )
+        return (
+            f"{side_prefix}{team_name}仅 {rest_days} 天前刚踢完{prev_comp}、{next_gap} 天后又要迎战{next_comp}，"
+            f"连续双赛体能吃紧且可能留力"
+        )
+    if has_prev_euro:
+        return f"{side_prefix}{team_name}仅 {rest_days} 天前刚踢完{prev_comp}，连续作战体能消耗偏大"
+    if has_next_euro:
+        return f"{side_prefix}{team_name}在 {next_gap} 天后还要迎战{next_comp}，周末联赛存在轮换留力可能"
+    if has_next_tight:
+        return f"{side_prefix}{team_name}距离下一场比赛仅隔 {next_gap} 天，赛程紧凑可能有所留力"
+    return None
+
+
+def _dedupe_phrases(items: list[str], limit: int = 3) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for s in items:
+        clean = (s or "").strip()
+        if not clean or clean in seen:
+            continue
+        seen.add(clean)
+        out.append(clean)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def build_human_correction_reason(
+    *,
+    home_name: str,
+    away_name: str,
+    league_name: str,
+    base_pick: str,
+    base_label: str,
+    base_hw: float,
+    base_dr: float,
+    base_aw: float,
+    pick_code: str,
+    pick_label: str,
+    hw_p: float,
+    dr_p: float,
+    aw_p: float,
+    pre_mkt_hw: float,
+    pre_mkt_dr: float,
+    pre_mkt_aw: float,
+    after_mkt_hw: float,
+    after_mkt_dr: float,
+    after_mkt_aw: float,
+    use_market: bool,
+    imp_h: float,
+    imp_d: float,
+    imp_a: float,
+    mv_level: str,
+    p_shift: list[float],
+    steam_side: str | None,
+    fade_side: str | None,
+    h_ovr: float,
+    a_ovr: float,
+    away_giant_tilt: float,
+    h_perf: float,
+    a_perf: float,
+    h_mem_n: int,
+    a_mem_n: int,
+    team_perf_tilt: float,
+    look_tilt: float,
+    obs_dr: float,
+    dr_scale: float,
+    lg_dr_guard: float,
+    h_wasteful: int,
+    a_wasteful: int,
+    h_draw_high: bool,
+    a_draw_high: bool,
+    h_draw_rate: float,
+    a_draw_rate: float,
+    hw_thresh: float,
+    aw_thresh: float,
+    h_intel_adj: float,
+    a_intel_adj: float,
+    h_squad_detail: dict[str, Any],
+    a_squad_detail: dict[str, Any],
+    h_ol: dict[str, Any] | None,
+    a_ol: dict[str, Any] | None,
+    h_schedule_desc: str | None,
+    a_schedule_desc: str | None,
+    h_heavy_rotation: bool,
+    a_heavy_rotation: bool,
+) -> str:
+    """
+    Generates a clear, plain-Chinese explanation paragraph describing WHY the experience base
+    revised the pre-match AI prediction direction from `base_label` to `pick_label`.
+    """
+    sh_h = float(p_shift[0]) if len(p_shift) >= 3 else 0.0
+    sh_d = float(p_shift[1]) if len(p_shift) >= 3 else 0.0
+    sh_a = float(p_shift[2]) if len(p_shift) >= 3 else 0.0
+
+    mkt_dh = round(after_mkt_hw - pre_mkt_hw, 1) if use_market else 0.0
+    mkt_dd = round(after_mkt_dr - pre_mkt_dr, 1) if use_market else 0.0
+    mkt_da = round(after_mkt_aw - pre_mkt_aw, 1) if use_market else 0.0
+
+    h_loss_phrase = _format_squad_loss_phrase(home_name, "主队", h_squad_detail, h_ol)
+    a_loss_phrase = _format_squad_loss_phrase(away_name, "客队", a_squad_detail, a_ol)
+    h_miss_cnt = int(h_squad_detail.get("missingCount") or 0)
+    a_miss_cnt = int(a_squad_detail.get("missingCount") or 0)
+
+    def _side_fade_phrase(side: str) -> str | None:
+        if not use_market or mv_level not in ("moderate", "sharp"):
+            return None
+        if side == "home" and (fade_side == "home" or sh_h <= -1.8):
+            tail = ""
+            if steam_side == "away":
+                tail = f"、客胜更受资金支持（{sh_a:+.1f}%）"
+            elif steam_side == "draw":
+                tail = f"、平局受捧（{sh_d:+.1f}%）"
+            return f"临场赔率显示主胜升赔退热（隐含概率变动 {sh_h:+.1f}%）{tail}，市场对主队直接赢球趋于谨慎"
+        if side == "away" and (fade_side == "away" or sh_a <= -1.8):
+            tail = ""
+            if steam_side == "home":
+                tail = f"、主胜更受资金支持（{sh_h:+.1f}%）"
+            elif steam_side == "draw":
+                tail = f"、平局受捧（{sh_d:+.1f}%）"
+            return f"临场赔率显示客胜升赔退热（隐含概率变动 {sh_a:+.1f}%）{tail}，市场对客队直接取胜趋于谨慎"
+        return None
+
+    def _side_steam_phrase(side: str) -> str | None:
+        if not use_market or mv_level not in ("moderate", "sharp"):
+            return None
+        if side == "home" and (steam_side == "home" or (fade_side == "away" and sh_h - sh_a >= 2.0)):
+            bits: list[str] = []
+            if sh_h >= 1.5:
+                bits.append(f"主胜隐含概率上涨 {sh_h:+.1f}%")
+            if sh_a <= -1.5:
+                bits.append(f"客胜升赔退热 {sh_a:+.1f}%")
+            if bits:
+                return f"临场资金明显偏向主队（{'，'.join(bits)}）"
+        if side == "away" and (steam_side == "away" or (fade_side == "home" and sh_a - sh_h >= 2.0)):
+            bits = []
+            if sh_a >= 1.5:
+                bits.append(f"客胜隐含概率上涨 {sh_a:+.1f}%")
+            if sh_h <= -1.5:
+                bits.append(f"主胜升赔退热 {sh_h:+.1f}%")
+            if bits:
+                return f"临场资金明显偏向客队（{'，'.join(bits)}）"
+        return None
+
+    # ------------------------------------------------------------------
+    # Case 1: Single pick downgraded to Double-Chance anti-draw hedge
+    # (主胜 -> 主不败 or 客胜 -> 客不败)
+    # ------------------------------------------------------------------
+    is_same_side_hedge = (base_pick == "3" and pick_code == "3/1") or (
+        base_pick == "0" and pick_code == "1/0"
+    )
+    if is_same_side_hedge:
+        fav_side = "home" if base_pick == "3" else "away"
+        fav_name = home_name if fav_side == "home" else away_name
+        opp_name = away_name if fav_side == "home" else home_name
+        fav_before = base_hw if fav_side == "home" else base_aw
+        fav_after = hw_p if fav_side == "home" else aw_p
+        thresh = hw_thresh if fav_side == "home" else aw_thresh
+        prob_drop = round(fav_before - fav_after, 1)
+
+        fav_intel = h_intel_adj if fav_side == "home" else a_intel_adj
+        opp_intel = a_intel_adj if fav_side == "home" else h_intel_adj
+        fav_loss = h_loss_phrase if fav_side == "home" else a_loss_phrase
+        fav_sched = h_schedule_desc if fav_side == "home" else a_schedule_desc
+        fav_mkt_delta = mkt_dh if fav_side == "home" else mkt_da
+        imp_fav = imp_h if fav_side == "home" else imp_a
+        pre_mkt_fav = pre_mkt_hw if fav_side == "home" else pre_mkt_aw
+        fav_perf = h_perf if fav_side == "home" else a_perf
+        fav_mem_n = h_mem_n if fav_side == "home" else a_mem_n
+        opp_perf = a_perf if fav_side == "home" else h_perf
+        opp_mem_n = a_mem_n if fav_side == "home" else h_mem_n
+        fav_wasteful = h_wasteful if fav_side == "home" else a_wasteful
+        fav_draw_high = h_draw_high if fav_side == "home" else a_draw_high
+        fav_draw_rate = h_draw_rate if fav_side == "home" else a_draw_rate
+        fav_heavy_rot = h_heavy_rotation if fav_side == "home" else a_heavy_rotation
+        fav_miss_cnt = h_miss_cnt if fav_side == "home" else a_miss_cnt
+        fav_conflict = str((h_squad_detail if fav_side == "home" else a_squad_detail).get("conflictSeverity") or "none")
+
+        # Opening sentence
+        if prob_drop >= 1.2:
+            opening = (
+                f"模型最初按常规战力看好【{base_label}】（胜率 {fav_before:.1f}%），"
+                f"但结合赛前情报与经验库校准后，{base_label}概率回落至 {fav_after:.1f}%（平局 {dr_p:.1f}%），"
+                f"低于本场直接单选的安全线（{thresh:.1f}%），因此补防平局、改为更稳妥的【{pick_label}】。"
+            )
+        elif fav_after > fav_before + 1.2:
+            opening = (
+                f"模型最初看好【{base_label}】（胜率 {fav_before:.1f}%），"
+                f"经综合校准后{fav_name}虽仍占优（胜率 {fav_after:.1f}% / 平局 {dr_p:.1f}%），"
+                f"但依然未达到本场直接单选的安全线（{thresh:.1f}%），因此补防一手平局，由【{base_label}】加固为【{pick_label}】。"
+            )
+        else:
+            opening = (
+                f"模型最初按常规战力看好【{base_label}】（胜率 {fav_before:.1f}%），"
+                f"经经验库校准后{base_label}概率为 {fav_after:.1f}%（平局 {dr_p:.1f}%），"
+                f"仍处于容易爆冷踢平的临界区间（未达到本场单选安全线 {thresh:.1f}%），因此改为【{pick_label}】防平。"
+            )
+
+        # Concrete weakening / caution factors on the favored team
+        weak_factors: list[tuple[float, str]] = []
+        used_fade_in_weak = False
+        used_rot_in_weak = False
+        used_lg_draw_in_weak = False
+
+        if fav_loss and (
+            fav_heavy_rot
+            or fav_intel <= -0.025
+            or fav_conflict in ("conflict", "tension")
+            or (fav_miss_cnt >= 2 and fav_intel <= opp_intel + 0.01)
+        ):
+            weak_factors.append((abs(fav_intel) * 100.0 + (4.0 if fav_heavy_rot else 0.0), fav_loss))
+            if fav_heavy_rot:
+                used_rot_in_weak = True
+
+        if fav_sched:
+            weak_factors.append((5.2, fav_sched))
+
+        fade_txt = _side_fade_phrase(fav_side)
+        if fade_txt:
+            weak_factors.append((6.0, fade_txt))
+            used_fade_in_weak = True
+
+        if use_market and fav_mkt_delta <= -1.8:
+            weak_factors.append(
+                (
+                    abs(fav_mkt_delta) * 1.1,
+                    f"国际体育盘口对{fav_name}直接取胜更为谨慎（市场{base_label}隐含概率仅 {imp_fav:.1f}%，低于模型原本估算的 {pre_mkt_fav:.1f}%）",
+                )
+            )
+        elif use_market and mkt_dd >= 1.5:
+            weak_factors.append(
+                (
+                    mkt_dd * 1.1,
+                    f"国际体育盘口给出的平局概率偏高（{imp_d:.1f}%），显示本场走平压力较大",
+                )
+            )
+
+        if fav_mem_n >= 4 and fav_perf <= -0.15:
+            weak_factors.append((3.0, f"{fav_name}本季实际抢分表现低于纸面身价，实战稳定性打折"))
+        if opp_mem_n >= 4 and opp_perf >= 0.18:
+            weak_factors.append((2.8, f"对手{opp_name}本季实际抢分韧性持续跑赢纸面预期，具备较强抗衡力"))
+        if dr_scale >= 1.03 and dr_p >= base_dr + 0.8 and lg_dr_guard == 0:
+            weak_factors.append((2.5, f"{league_name}本季实战平局偏多（约 {obs_dr * 100:.1f}%），经验库上调了平局预期"))
+            used_lg_draw_in_weak = True
+
+        weak_factors.sort(key=lambda x: x[0], reverse=True)
+        top_weak = _dedupe_phrases([txt for _, txt in weak_factors], limit=3)
+
+        # Concrete reasons why the single-pick safety threshold was raised
+        guardrails: list[str] = []
+        if lg_dr_guard > 0 and not used_lg_draw_in_weak:
+            guardrails.append(f"{league_name}本季整体平局偏多（实战平局率约 {obs_dr * 100:.1f}%）")
+        if fav_wasteful >= 1 and fav_draw_high:
+            guardrails.append(
+                f"{fav_name}本季平局率偏高（约 {fav_draw_rate:.0f}%）并有 {fav_wasteful} 次“场面占优却赢不下球”的记录"
+            )
+        elif fav_wasteful >= 1:
+            guardrails.append(f"{fav_name}本季有 {fav_wasteful} 次“场面占优却赢不下球”的得势不得分记录")
+        elif fav_draw_high:
+            guardrails.append(f"{fav_name}本季平局率偏高（约 {fav_draw_rate:.0f}%）")
+        if fade_side == fav_side and not used_fade_in_weak:
+            guardrails.append(f"临场盘口出现{base_label}升赔退热信号")
+        if fav_heavy_rot and not used_rot_in_weak:
+            guardrails.append(f"{fav_name}官方首发大幅轮换")
+
+        if top_weak and guardrails:
+            body = (
+                f"具体原因：{'；'.join(top_weak)}。"
+                f"此外，由于{'、'.join(guardrails)}，经验库将本场单选{base_label}的安全门槛提高至 {thresh:.1f}%，"
+                f"历史复盘显示这类局面直接单博容易被逼平，补防平局更稳健。"
+            )
+        elif top_weak:
+            body = (
+                f"主要原因：{'；'.join(top_weak)}。"
+                f"历史复盘表明，在存在上述隐患且胜率未达 {thresh:.1f}% 时强行单博{base_label}容易遇冷平，改为【{pick_label}】容错率更高。"
+            )
+        elif guardrails:
+            body = (
+                f"门槛收紧原因：{'，且'.join(guardrails)}，经验库将本场单选{base_label}的安全线抬高至 {thresh:.1f}%。"
+                f"历史复盘显示，这类胜率优势不够明显的场次直接单选最容易被逼平，因此改为【{pick_label}】补防平局。"
+            )
+        else:
+            low_band = max(40, int(round(thresh - 6.0)))
+            body = (
+                f"历史复盘表明，当{'客队' if fav_side == 'away' else '主队'}胜率处于 {low_band}%~{thresh:.1f}% 这一偏脆弱区间时，"
+                f"直接单博【{base_label}】极易因临场终结波动被逼平；虽然{fav_name}依然占优，但补防一手平局改为【{pick_label}】能有效降低失误率。"
+            )
+
+        return f"{opening}{body}"
+
+    # ------------------------------------------------------------------
+    # Case 2: Double-Chance upgraded to Single Win
+    # (主不败 -> 主胜 or 客不败 -> 客胜)
+    # ------------------------------------------------------------------
+    is_same_side_upgrade = (base_pick == "3/1" and pick_code == "3") or (
+        base_pick == "1/0" and pick_code == "0"
+    )
+    if is_same_side_upgrade:
+        fav_side = "home" if pick_code == "3" else "away"
+        fav_name = home_name if fav_side == "home" else away_name
+        fav_before = base_hw if fav_side == "home" else base_aw
+        fav_after = hw_p if fav_side == "home" else aw_p
+        thresh = hw_thresh if fav_side == "home" else aw_thresh
+        opp_loss = a_loss_phrase if fav_side == "home" else h_loss_phrase
+        opp_intel = a_intel_adj if fav_side == "home" else h_intel_adj
+        fav_intel = h_intel_adj if fav_side == "home" else a_intel_adj
+        opp_sched = a_schedule_desc if fav_side == "home" else h_schedule_desc
+        fav_mkt_delta = mkt_dh if fav_side == "home" else mkt_da
+        imp_fav = imp_h if fav_side == "home" else imp_a
+        pre_mkt_fav = pre_mkt_hw if fav_side == "home" else pre_mkt_aw
+
+        boost_factors: list[tuple[float, str]] = []
+        if use_market and fav_mkt_delta >= 1.8:
+            boost_factors.append(
+                (
+                    fav_mkt_delta * 1.2,
+                    f"国际体育盘口明显更支持{fav_name}赢球（市场{pick_label}隐含概率达 {imp_fav:.1f}%，高于模型原本估算的 {pre_mkt_fav:.1f}%）",
+                )
+            )
+        steam_txt = _side_steam_phrase(fav_side)
+        if steam_txt:
+            boost_factors.append((5.8, steam_txt))
+        if opp_loss and opp_intel <= fav_intel - 0.015:
+            boost_factors.append((abs(opp_intel - fav_intel) * 100.0, opp_loss))
+        if opp_sched:
+            boost_factors.append((5.0, opp_sched))
+        if fav_side == "away" and away_giant_tilt <= -0.005:
+            boost_factors.append(
+                (4.2, f"客队{away_name}阵容纸面均评明显高出主队（{a_ovr:.1f} vs {h_ovr:.1f}），经验库削减了弱队虚高的主场加成")
+            )
+        if fav_side == "home" and team_perf_tilt >= 0.006:
+            boost_factors.append((3.2, f"{home_name}本季实际抢分表现优于对手纸面预期"))
+        elif fav_side == "away" and team_perf_tilt <= -0.006:
+            boost_factors.append((3.2, f"{away_name}本季实际抢分效率持续优于主队预期"))
+
+        boost_factors.sort(key=lambda x: x[0], reverse=True)
+        top_boost = _dedupe_phrases([txt for _, txt in boost_factors], limit=3)
+
+        opening = (
+            f"模型最初相对保守，给出了双选【{base_label}】（初判{pick_label}胜率 {fav_before:.1f}%），"
+            f"但结合最新赛前情报与经验库校准后，{fav_name}胜率提升至 {fav_after:.1f}%，已突破本场单选安全线（{thresh:.1f}%），"
+            f"因此升级为单博【{pick_label}】。"
+        )
+        if top_boost:
+            return f"{opening}核心加分项：{'；'.join(top_boost)}。"
+        return f"{opening}综合赛前战力与盘口校准后，{fav_name}的取胜优势已经足够明确。"
+
+    # ------------------------------------------------------------------
+    # Case 3: Side Reversal (e.g. 客不败 <-> 主不败, 主胜 -> 客不败/客胜, 客胜 -> 主不败/主胜)
+    # ------------------------------------------------------------------
+    old_side = "home" if "3" in base_pick else ("away" if "0" in base_pick else "draw")
+    new_side = "home" if "3" in pick_code else ("away" if "0" in pick_code else "draw")
+
+    if new_side in ("home", "away") and old_side in ("home", "away") and new_side != old_side:
+        new_name = home_name if new_side == "home" else away_name
+        old_name = away_name if new_side == "home" else home_name
+
+        # Ranked factors specifically pushing TOWARD new_side
+        pro_new: list[tuple[float, str]] = []
+
+        # 3a. Real sportsbook consensus push
+        mkt_edge_push = mkt_dh - mkt_da  # positive favors home, negative favors away
+        if use_market:
+            if new_side == "home" and mkt_edge_push >= 1.8:
+                if imp_h > imp_a + 1.0:
+                    pro_new.append(
+                        (
+                            abs(mkt_edge_push) * 1.4,
+                            f"国际体育盘口明显更看好主队{home_name}（市场主胜隐含概率 {imp_h:.1f}%，高于客胜的 {imp_a:.1f}%），校准后显著拉高了主队预期",
+                        )
+                    )
+                else:
+                    pro_new.append(
+                        (
+                            abs(mkt_edge_push) * 1.2,
+                            f"国际体育盘口比模型初判更支持主队（市场主胜隐含概率 {imp_h:.1f}%，高于模型原本估算的 {pre_mkt_hw:.1f}%）",
+                        )
+                    )
+            elif new_side == "away" and mkt_edge_push <= -1.8:
+                if imp_a > imp_h + 1.0:
+                    pro_new.append(
+                        (
+                            abs(mkt_edge_push) * 1.4,
+                            f"国际体育盘口明显更倾向客队{away_name}（市场客胜隐含概率 {imp_a:.1f}%，高于主胜的 {imp_h:.1f}%），校准后显著拉高了客队预期",
+                        )
+                    )
+                else:
+                    pro_new.append(
+                        (
+                            abs(mkt_edge_push) * 1.2,
+                            f"国际体育盘口比模型初判更支持客队（市场客胜隐含概率 {imp_a:.1f}%，高于模型原本估算的 {pre_mkt_aw:.1f}%）",
+                        )
+                    )
+
+        # 3b. Live odds drift (steam new_side / fade old_side)
+        steam_txt = _side_steam_phrase(new_side)
+        if steam_txt:
+            pro_new.append((6.2, steam_txt))
+        else:
+            fade_old = _side_fade_phrase(old_side)
+            if fade_old:
+                pro_new.append((5.6, fade_old))
+
+        # 3c. Squad injuries / conflict / official lineup rotation imbalance hurting old_side
+        old_intel = a_intel_adj if new_side == "home" else h_intel_adj
+        new_intel = h_intel_adj if new_side == "home" else a_intel_adj
+        old_loss = a_loss_phrase if new_side == "home" else h_loss_phrase
+        old_miss_cnt = a_miss_cnt if new_side == "home" else h_miss_cnt
+        new_miss_cnt = h_miss_cnt if new_side == "home" else a_miss_cnt
+
+        if old_loss and old_intel <= -0.015 and old_intel <= new_intel - 0.005:
+            contrast = ""
+            if new_miss_cnt == 0 and old_miss_cnt >= 1:
+                contrast = f"（{new_name}主力阵容相对齐整）"
+            elif old_miss_cnt >= new_miss_cnt + 2:
+                contrast = f"（对手{new_name}仅缺 {new_miss_cnt} 人）"
+            pro_new.append((abs(old_intel - new_intel) * 120.0 + 2.0, f"{old_loss}{contrast}"))
+
+        # 3d. European / dense schedule fatigue on old_side
+        old_sched = a_schedule_desc if new_side == "home" else h_schedule_desc
+        if old_sched and ((new_side == "home" and look_tilt > 0) or (new_side == "away" and look_tilt < 0)):
+            pro_new.append((abs(look_tilt) * 130.0 + 3.0, old_sched))
+
+        # 3e. Strong away class home-bias correction (when flipping to away)
+        if new_side == "away" and away_giant_tilt <= -0.005:
+            pro_new.append(
+                (
+                    abs(away_giant_tilt) * 140.0 + 2.5,
+                    f"客队{away_name}纸面阵容均评明显高出主队（{a_ovr:.1f} vs {h_ovr:.1f}），按历史经验削减了弱队偏高的主场加成",
+                )
+            )
+
+        # 3f. Real season performance residual favoring new_side
+        if new_side == "home" and team_perf_tilt >= 0.004:
+            perf_bits: list[str] = []
+            if h_mem_n >= 4 and h_perf >= 0.12:
+                perf_bits.append(f"{home_name}本季实际抢分韧性持续跑赢纸面实力")
+            if a_mem_n >= 4 and a_perf <= -0.12:
+                perf_bits.append(f"{away_name}本季实际抢分表现低于纸面身价")
+            if perf_bits:
+                pro_new.append((abs(team_perf_tilt) * 100.0 + 1.5, "，且".join(perf_bits)))
+            else:
+                pro_new.append((abs(team_perf_tilt) * 80.0 + 1.0, f"结合本季真实抢分效率修正后，{home_name}的实战表现相对更稳"))
+        elif new_side == "away" and team_perf_tilt <= -0.004:
+            perf_bits = []
+            if a_mem_n >= 4 and a_perf >= 0.12:
+                perf_bits.append(f"{away_name}本季实际抢分韧性持续跑赢纸面实力")
+            if h_mem_n >= 4 and h_perf <= -0.12:
+                perf_bits.append(f"{home_name}本季实际抢分表现低于纸面身价")
+            if perf_bits:
+                pro_new.append((abs(team_perf_tilt) * 100.0 + 1.5, "，且".join(perf_bits)))
+            else:
+                pro_new.append((abs(team_perf_tilt) * 80.0 + 1.0, f"结合本季真实抢分效率修正后，{away_name}的实战竞争力更强"))
+
+        pro_new.sort(key=lambda x: x[0], reverse=True)
+        top_reasons = _dedupe_phrases([txt for _, txt in pro_new], limit=3)
+
+        is_near_tie_home = new_side == "home" and pick_code == "3/1" and aw_p >= hw_p
+        if is_near_tie_home:
+            opening = (
+                f"模型最初偏向【{base_label}】（初判客胜 {base_aw:.1f}% 高于主胜 {base_hw:.1f}%），"
+                f"但经综合校准后双方胜率几乎拉平（主胜 {hw_p:.1f}% vs 客胜 {aw_p:.1f}%，差距已缩至 1% 以内），客队失去明确优势。"
+            )
+            if top_reasons:
+                return (
+                    f"{opening}主要原因：{'；'.join(top_reasons)}。"
+                    f"在双方接近五五开的胶着局面下，坐镇主场的{home_name}守住不败更有保障，因此由【{base_label}】微调为【{pick_label}】。"
+                )
+            return (
+                f"{opening}在双方接近五五开的胶着局面下，坐镇主场的{home_name}守住不败更有保障，"
+                f"因此由【{base_label}】微调为【{pick_label}】。"
+            )
+
+        opening = (
+            f"模型最初偏向【{base_label}】（初判主胜 {base_hw:.1f}% / 客胜 {base_aw:.1f}%），"
+            f"但结合最新赛前情报与经验库校准后，胜率天平发生反转（校准后主胜 {hw_p:.1f}% / 客胜 {aw_p:.1f}%），"
+            f"因此方向由【{base_label}】修正为【{pick_label}】。"
+        )
+        if top_reasons:
+            return f"{opening}核心原因：{'；'.join(top_reasons)}。"
+        return (
+            f"{opening}综合双方近期真实抢分效率、主客场表现与赛前信息修正后，"
+            f"{new_name}的整体抢分面已反超{old_name}。"
+        )
+
+    # ------------------------------------------------------------------
+    # Fallback for any other transition
+    # ------------------------------------------------------------------
+    return (
+        f"结合最新伤停、赛程与历史复盘经验校准后，双方胜平负概率由初判（主 {base_hw:.1f}% / 平 {base_dr:.1f}% / 客 {base_aw:.1f}%）"
+        f"调整为（主 {hw_p:.1f}% / 平 {dr_p:.1f}% / 客 {aw_p:.1f}%），预测方向相应由【{base_label}】修正为【{pick_label}】。"
+    )
 
 
 def load_existing_review_ledger(output_dir: Path) -> dict[str, Any]:
@@ -312,6 +886,7 @@ def calibrate_prediction_with_experience(
     home_players: list[dict[str, Any]],
     away_players: list[dict[str, Any]],
     use_live_context: bool = False,
+    frozen_pred_override: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
     Produces an experience-calibrated MatchPrediction using ONLY lessons learned strictly prior
@@ -411,6 +986,10 @@ def calibrate_prediction_with_experience(
 
     h_intel_adj = 0.0
     a_intel_adj = 0.0
+    h_squad_detail: dict[str, Any] = {"missingNames": [], "missingCount": 0, "conflictSeverity": "none"}
+    a_squad_detail: dict[str, Any] = {"missingNames": [], "missingCount": 0, "conflictSeverity": "none"}
+    h_ol: dict[str, Any] = {}
+    a_ol: dict[str, Any] = {}
     lineup_adjusted = False
     h_heavy_rotation = False
     a_heavy_rotation = False
@@ -432,7 +1011,7 @@ def calibrate_prediction_with_experience(
             elif h_ol.get("rotationLevel") == "minor" or h_roles:
                 applied_lessons.append(f"官方首发校准：{h_ol.get('summaryZh')}")
         else:
-            h_intel_adj, h_notes = compute_effective_squad_adjustment(home_club, home_players)
+            h_intel_adj, h_notes, h_squad_detail = analyze_squad_intel_adjustment(home_club, home_players)
             for nt in h_notes[:1]:
                 applied_lessons.append(f"实时伤停/更衣室折算：{nt}")
 
@@ -448,7 +1027,7 @@ def calibrate_prediction_with_experience(
             elif a_ol.get("rotationLevel") == "minor" or a_roles:
                 applied_lessons.append(f"官方首发校准：{a_ol.get('summaryZh')}")
         else:
-            a_intel_adj, a_notes = compute_effective_squad_adjustment(away_club, away_players)
+            a_intel_adj, a_notes, a_squad_detail = analyze_squad_intel_adjustment(away_club, away_players)
             for nt in a_notes[:1]:
                 applied_lessons.append(f"实时伤停/更衣室折算：{nt}")
 
@@ -475,15 +1054,20 @@ def calibrate_prediction_with_experience(
     hw_p = probs["homeWinProb"]
     dr_p = probs["drawProb"]
     aw_p = probs["awayWinProb"]
+    pre_mkt_hw, pre_mkt_dr, pre_mkt_aw = hw_p, dr_p, aw_p
+    after_mkt_hw, after_mkt_dr, after_mkt_aw = hw_p, dr_p, aw_p
 
     # 3b. Upgraded Market Consensus Anchor + Opening-to-Closing Odds Drift Signals
     imp_h, imp_d, imp_a = odds["euro"]["impliedProb"]
     mkt_sig = odds.get("marketSignals") or {}
     market_weight_used = 0.0
+    use_market = bool(use_live_context and odds.get("source") == "espn_sportsbook")
     fade_side = mkt_sig.get("fadeSide") if odds.get("source") == "espn_sportsbook" else None
     steam_side = mkt_sig.get("steamSide") if odds.get("source") == "espn_sportsbook" else None
+    mv_level = str(mkt_sig.get("movementLevel") or "stable")
+    p_shift = [float(x) for x in (mkt_sig.get("probShift") or [0.0, 0.0, 0.0])]
 
-    if use_live_context and odds.get("source") == "espn_sportsbook":
+    if use_market:
         max_div = max(abs(hw_p - float(imp_h)), abs(aw_p - float(imp_a)))
         # Stronger market consensus anchor (28% base, 35% when model wildly diverges from real sportsbook odds)
         mkt_w = 0.35 if max_div >= 10.0 else 0.28
@@ -491,15 +1075,14 @@ def calibrate_prediction_with_experience(
         hw_p = round((1.0 - mkt_w) * hw_p + mkt_w * float(imp_h), 1)
         dr_p = round((1.0 - mkt_w) * dr_p + mkt_w * float(imp_d), 1)
         aw_p = round(100.0 - hw_p - dr_p, 1)
+        after_mkt_hw, after_mkt_dr, after_mkt_aw = hw_p, dr_p, aw_p
 
         if max_div >= 10.0:
             applied_lessons.append(
-                f"市场共识强校准(权重35%)：模型与真实盘口偏差达{max_div:.1f}%，动态抑制纸面评分过拟合"
+                f"真实盘口共识校准(权重35%)：模型初判与国际盘口分歧达{max_div:.1f}%，已向市场共识靠拢"
             )
 
         # Incorporate Opening -> Closing odds movement (steam / fade momentum)
-        mv_level = mkt_sig.get("movementLevel") or "stable"
-        p_shift = mkt_sig.get("probShift") or [0.0, 0.0, 0.0]
         if mv_level in ("moderate", "sharp"):
             # Gentle momentum nudge (30% of opening->closing implied prob shift, capped at ±2.6%)
             dh = clamp_float(float(p_shift[0]) * 0.30, -2.6, 2.6)
@@ -530,6 +1113,8 @@ def calibrate_prediction_with_experience(
     a_n = max(1, int(away_mem.get("n", 0)))
     h_wasteful = int(home_mem.get("wasteful_cnt", 0))
     a_wasteful = int(away_mem.get("wasteful_cnt", 0))
+    h_draw_rate = (int(home_mem.get("draw_cnt", 0)) / h_n) * 100.0 if int(home_mem.get("n", 0)) > 0 else 0.0
+    a_draw_rate = (int(away_mem.get("draw_cnt", 0)) / a_n) * 100.0 if int(away_mem.get("n", 0)) > 0 else 0.0
     h_draw_high = int(home_mem.get("n", 0)) >= 4 and (int(home_mem.get("draw_cnt", 0)) / h_n >= 0.32)
     a_draw_high = int(away_mem.get("n", 0)) >= 4 and (int(away_mem.get("draw_cnt", 0)) / a_n >= 0.32)
 
@@ -574,15 +1159,93 @@ def calibrate_prediction_with_experience(
         confidence = clamp_float(round((hw_p + dr_p) * 0.83), 56, 87)
 
     base_pick = baseline_pred["pickCode"]
+    base_hw = round(float(baseline_pred.get("homeWinProb", hw_p)), 1)
+    base_dr = round(float(baseline_pred.get("drawProb", dr_p)), 1)
+    base_aw = round(float(baseline_pred.get("awayWinProb", aw_p)), 1)
+    if frozen_pred_override is not None:
+        hw_p = round(float(frozen_pred_override.get("homeWinProb", hw_p)), 1)
+        dr_p = round(float(frozen_pred_override.get("drawProb", dr_p)), 1)
+        aw_p = round(float(frozen_pred_override.get("awayWinProb", aw_p)), 1)
+        pick_code = str(frozen_pred_override.get("pickCode") or pick_code)
+        pick_label = str(frozen_pred_override.get("pickLabel") or pick_label)
+    correction_reason: str | None = None
+
     if pick_code != base_pick:
+        h_schedule_desc = _format_schedule_phrase(
+            match["homeNameZh"], "主队", h_rest, h_prev_comp, h_next, h_next_comp, euro_names
+        )
+        a_schedule_desc = _format_schedule_phrase(
+            match["awayNameZh"], "客队", a_rest, a_prev_comp, a_next, a_next_comp, euro_names
+        )
+        correction_reason = build_human_correction_reason(
+            home_name=match["homeNameZh"],
+            away_name=match["awayNameZh"],
+            league_name=match["leagueName"],
+            base_pick=base_pick,
+            base_label=str(baseline_pred["pickLabel"]),
+            base_hw=base_hw,
+            base_dr=base_dr,
+            base_aw=base_aw,
+            pick_code=pick_code,
+            pick_label=pick_label,
+            hw_p=hw_p,
+            dr_p=dr_p,
+            aw_p=aw_p,
+            pre_mkt_hw=pre_mkt_hw,
+            pre_mkt_dr=pre_mkt_dr,
+            pre_mkt_aw=pre_mkt_aw,
+            after_mkt_hw=after_mkt_hw,
+            after_mkt_dr=after_mkt_dr,
+            after_mkt_aw=after_mkt_aw,
+            use_market=use_market,
+            imp_h=float(imp_h),
+            imp_d=float(imp_d),
+            imp_a=float(imp_a),
+            mv_level=mv_level,
+            p_shift=p_shift,
+            steam_side=steam_side,
+            fade_side=fade_side,
+            h_ovr=h_ovr,
+            a_ovr=a_ovr,
+            away_giant_tilt=away_giant_tilt,
+            h_perf=h_perf,
+            a_perf=a_perf,
+            h_mem_n=int(home_mem.get("n", 0)),
+            a_mem_n=int(away_mem.get("n", 0)),
+            team_perf_tilt=team_perf_tilt,
+            look_tilt=look_tilt,
+            obs_dr=obs_dr,
+            dr_scale=dr_scale,
+            lg_dr_guard=lg_dr_guard,
+            h_wasteful=h_wasteful,
+            a_wasteful=a_wasteful,
+            h_draw_high=h_draw_high,
+            a_draw_high=a_draw_high,
+            h_draw_rate=h_draw_rate,
+            a_draw_rate=a_draw_rate,
+            hw_thresh=hw_thresh,
+            aw_thresh=aw_thresh,
+            h_intel_adj=h_intel_adj,
+            a_intel_adj=a_intel_adj,
+            h_squad_detail=h_squad_detail,
+            a_squad_detail=a_squad_detail,
+            h_ol=h_ol,
+            a_ol=a_ol,
+            h_schedule_desc=h_schedule_desc,
+            a_schedule_desc=a_schedule_desc,
+            h_heavy_rotation=h_heavy_rotation,
+            a_heavy_rotation=a_heavy_rotation,
+        )
         if base_pick in ("3", "0") and "/" in pick_code:
+            fav_p_now = hw_p if base_pick == "3" else aw_p
+            fav_th = hw_thresh if base_pick == "3" else aw_thresh
             pick_change_msg = (
-                f"吸取历史脆弱单选冷平教训：原基线【{baseline_pred['pickLabel']}】处于冷平高发区"
-                f"(安全阈值{hw_thresh if base_pick=='3' else aw_thresh:.1f}%)，自动加固为【{pick_label}】"
+                f"防平加固：原初判【{baseline_pred['pickLabel']}】校准胜率 {fav_p_now:.1f}% "
+                f"未达单选安全线({fav_th:.1f}%)，补防平局改为【{pick_label}】"
             )
         else:
             pick_change_msg = (
-                f"综合主客战力残差校准：预测方向由基线【{baseline_pred['pickLabel']}】修正为【{pick_label}】"
+                f"方向修正：结合伤停、赛程与盘口综合校准，预测由初判【{baseline_pred['pickLabel']}】调整为【{pick_label}】"
             )
         applied_lessons.insert(0, pick_change_msg)
 
@@ -637,7 +1300,7 @@ def calibrate_prediction_with_experience(
         )
         insight = f"{base_insight}；{val_tail}"
 
-    return {
+    result_pred: dict[str, Any] = {
         "homeXg": cal_h_xg,
         "awayXg": cal_a_xg,
         "homeWinProb": hw_p,
@@ -661,6 +1324,10 @@ def calibrate_prediction_with_experience(
         "marketWeightUsed": market_weight_used,
         "lineupAdjusted": lineup_adjusted,
     }
+    if correction_reason:
+        result_pred["correctionReason"] = correction_reason
+        result_pred["baselineProbs"] = [base_hw, base_dr, base_aw]
+    return result_pred
 
 
 def evaluate_completed_match_vs_ai(
@@ -1083,6 +1750,11 @@ def evaluate_completed_match_vs_ai(
             "baselinePickCode": baseline_pred["pickCode"],
             "baselinePickLabel": baseline_pred["pickLabel"],
             "predictedAt": evaluated_pred.get("predictedAt"),
+            **(
+                {"correctionReason": evaluated_pred["correctionReason"]}
+                if evaluated_pred.get("correctionReason")
+                else {}
+            ),
         },
         "comparison": {
             "primaryHit": hit_primary,
@@ -1635,6 +2307,39 @@ def run_closed_loop_review_and_calibration(
             frozen_pred["predictionStage"] = (
                 "official_lineup" if frozen_pred.get("lineupAdjusted") else "frozen_prematch"
             )
+            if (
+                frozen_pred.get("baselinePickCode")
+                and frozen_pred.get("baselinePickCode") != frozen_pred.get("pickCode")
+                and not frozen_pred.get("correctionReason")
+            ):
+                snap_base_pred = (
+                    existing_snap.get("baselinePrediction")
+                    if isinstance(existing_snap, dict) and isinstance(existing_snap.get("baselinePrediction"), dict)
+                    else baseline_pred
+                )
+                snap_odds = (
+                    existing_snap.get("odds")
+                    if isinstance(existing_snap, dict) and isinstance(existing_snap.get("odds"), dict)
+                    else m["odds"]
+                )
+                explained_frozen = calibrate_prediction_with_experience(
+                    match=m,
+                    baseline_pred=snap_base_pred,
+                    odds=snap_odds,
+                    league_mem=league_mem[lid],
+                    home_mem=club_mem[h_cid],
+                    away_mem=club_mem[a_cid],
+                    home_club=h_club,
+                    away_club=a_club,
+                    home_players=cards_by_club.get(h_cid, []),
+                    away_players=cards_by_club.get(a_cid, []),
+                    use_live_context=True,
+                    frozen_pred_override=frozen_pred,
+                )
+                if explained_frozen.get("correctionReason"):
+                    frozen_pred["correctionReason"] = explained_frozen["correctionReason"]
+                if explained_frozen.get("baselineProbs") and not frozen_pred.get("baselineProbs"):
+                    frozen_pred["baselineProbs"] = explained_frozen["baselineProbs"]
             m["prediction"] = frozen_pred
             active_snapshots[mid] = existing_snap
         else:

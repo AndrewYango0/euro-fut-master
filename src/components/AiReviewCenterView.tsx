@@ -33,6 +33,7 @@ import {
   UserMatchReviewNote,
 } from '../types/football';
 import { downloadAiReviewArchive } from '../utils/aiReviewEngine';
+import { resolveMatchCorrectionReason } from '../utils/correctionReason';
 import { formatLeadBeforeKickoff, formatTimestampBj } from '../utils/predictionTime';
 import {
   ReviewCenterPrefs,
@@ -909,6 +910,26 @@ export const AiReviewCenterView: React.FC<AiReviewCenterViewProps> = ({
                             </span>
                           </div>
                         )}
+                        {(() => {
+                          if (
+                            !rev.predicted.baselinePickCode ||
+                            rev.predicted.baselinePickCode === rev.predicted.pickCode
+                          ) {
+                            return null;
+                          }
+                          const reasonTxt =
+                            rev.predicted.correctionReason ||
+                            (mObj ? resolveMatchCorrectionReason(mObj) : null);
+                          if (!reasonTxt) return null;
+                          return (
+                            <div className="pt-1.5 mt-1 border-t border-slate-800/80 text-[11px] leading-relaxed text-emerald-200/95">
+                              <span className="font-bold text-emerald-300">
+                                方向修正（{rev.predicted.baselinePickLabel}→{rev.predicted.pickLabel}）：
+                              </span>
+                              {reasonTxt}
+                            </div>
+                          );
+                        })()}
                       </div>
 
                       {/* Col 2: Actual Match Situation & Verification Matrix */}

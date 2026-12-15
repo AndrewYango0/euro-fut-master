@@ -321,6 +321,8 @@ export interface MatchPrediction {
   insight: string;
   baselinePickCode?: string;
   baselinePickLabel?: string;
+  baselineProbs?: [number, number, number];
+  correctionReason?: string;
   appliedExperiences?: string[];
   riskTags?: string[];
   marketWeightUsed?: number;
@@ -720,6 +722,7 @@ export interface MatchReviewRecord {
     baselinePickCode?: string;
     baselinePickLabel?: string;
     predictedAt?: string;
+    correctionReason?: string;
   };
   comparison: {
     primaryHit: boolean;

@@ -1778,6 +1778,24 @@ def build_match_hub(refresh: bool = False) -> None:
         m_label = f"{m.get('homeNameZh', '')} vs {m.get('awayNameZh', '')}"
         is_lu_adj = bool(pred.get("lineupAdjusted"))
         applied = pred.get("appliedExperiences") or []
+        correction_reason = str(pred.get("correctionReason") or "").strip()
+        fallback_summary = (
+            f"由初判【{pred.get('baselinePickLabel', pred.get('baselinePickCode', ''))}】调整为【{pred.get('pickLabel', '')}】；"
+            f"{'；'.join(applied[:2]) if applied else pred.get('insight', '')[:90]}"
+        )
+        log_summary = correction_reason or fallback_summary
+        log_details: dict[str, Any] = {
+            "issueCode": m.get("issueCode"),
+            "dateBj": m.get("dateBj"),
+            "timeBj": m.get("timeBj"),
+            "appliedExperiences": applied,
+            "riskTags": pred.get("riskTags") or [],
+            "calibratedProbs": [pred.get("homeWinProb"), pred.get("drawProb"), pred.get("awayWinProb")],
+        }
+        if correction_reason:
+            log_details["correctionReason"] = correction_reason
+        if pred.get("baselineProbs"):
+            log_details["baselineProbs"] = pred.get("baselineProbs")
         pipeline_logs.append(
             make_log_entry(
                 category="ai_prediction",
@@ -1785,7 +1803,7 @@ def build_match_hub(refresh: bool = False) -> None:
                 source="AI 官方首发校准引擎" if is_lu_adj else "AI 经验校准规则引擎",
                 action="AI_OFFICIAL_LINEUP_ADJUSTED" if is_lu_adj else "AI_PICK_MODIFIED",
                 title=f"{m_label} {'结合官方首发更新 AI 预测' if is_lu_adj else '赛前 AI 预测方向经经验库修正'}",
-                summary=f"由基线【{pred.get('baselinePickLabel', pred.get('baselinePickCode', ''))}】调整为【{pred.get('pickLabel', '')}】；{'；'.join(applied[:2]) if applied else pred.get('insight', '')[:90]}",
+                summary=log_summary,
                 timestamp=pred.get("predictedAt") or now_utc_iso(),
                 log_id=stable_log_id("pl_ai", f"{m.get('id')}|{pred.get('predictedAt') or run_started_iso}|{pred.get('pickCode')}"),
                 league_id=m.get("leagueId"),
@@ -1797,13 +1815,7 @@ def build_match_hub(refresh: bool = False) -> None:
                 pick_after=str(pred.get("pickLabel") or ""),
                 prob_summary=f"主 {pred.get('homeWinProb')}% / 平 {pred.get('drawProb')}% / 客 {pred.get('awayWinProb')}%",
                 delta_summary=f"xG {pred.get('homeXg')} : {pred.get('awayXg')} · 信心 {pred.get('confidence')}%",
-                details={
-                    "issueCode": m.get("issueCode"),
-                    "dateBj": m.get("dateBj"),
-                    "timeBj": m.get("timeBj"),
-                    "appliedExperiences": applied,
-                    "riskTags": pred.get("riskTags") or [],
-                },
+                details=log_details,
             )
         )
 

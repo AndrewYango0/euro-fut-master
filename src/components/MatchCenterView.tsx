@@ -31,6 +31,7 @@ import {
   SimOutcomeCode,
 } from '../types/football';
 import { resolveLastAiPredictionTime } from '../utils/predictionTime';
+import { resolveMatchCorrectionReason } from '../utils/correctionReason';
 import {
   MatchCenterPrefs,
   MatchCenterStatusScope,
@@ -1181,7 +1182,10 @@ export const MatchCenterView: React.FC<MatchCenterViewProps> = ({
                                     m.prediction.baselinePickCode !== m.prediction.pickCode ? (
                                     <span
                                       className="px-1 rounded bg-emerald-500/15 text-emerald-300 font-bold shrink-0"
-                                      title={`历史复盘经验已由基线【${m.prediction.baselinePickLabel}】纠偏为【${m.prediction.pickLabel}】`}
+                                      title={
+                                        resolveMatchCorrectionReason(m) ||
+                                        `历史复盘经验已由初判【${m.prediction.baselinePickLabel}】修正为【${m.prediction.pickLabel}】`
+                                      }
                                     >
                                       经验纠偏
                                     </span>

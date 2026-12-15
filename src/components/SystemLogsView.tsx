@@ -52,6 +52,7 @@ import {
   exportSystemLogsAsJson,
   useSystemLogs,
 } from '../utils/systemLogService';
+import { humanizeExperienceBullet, resolveLogCorrectionReason } from '../utils/correctionReason';
 import {
   LogCenterLevelFilter,
   LogCenterOriginFilter,
@@ -441,9 +442,12 @@ export const SystemLogsView: React.FC<SystemLogsViewProps> = ({
         if (Number.isFinite(ts) && ts < cutoffMs) return false;
       }
       if (q) {
+        const linked = e.matchId ? matchById.get(e.matchId) || null : null;
+        const readableReason = resolveLogCorrectionReason(e, linked) || '';
         const hay = [
           e.title,
           e.summary,
+          readableReason,
           e.source,
           e.action,
           e.matchLabel || '',
@@ -1533,15 +1537,55 @@ export const SystemLogsView: React.FC<SystemLogsViewProps> = ({
                     </div>
                   </div>
 
-                  {/* Title & Summary */}
-                  <div className="space-y-0.5">
-                    <div className="text-xs sm:text-sm font-extrabold text-white">
-                      {entry.title}
-                    </div>
-                    {entry.summary && (
-                      <p className="text-xs text-slate-300 leading-relaxed">{entry.summary}</p>
-                    )}
-                  </div>
+                  {/* Title & Summary / Readable Correction Explanation */}
+                  {(() => {
+                    const correctionReason = resolveLogCorrectionReason(entry, linkedMatch);
+                    const detailsObj = entry.details as Record<string, unknown> | undefined;
+                    const baseProbs =
+                      Array.isArray(detailsObj?.baselineProbs) &&
+                      detailsObj.baselineProbs.length === 3
+                        ? (detailsObj.baselineProbs as number[])
+                        : linkedMatch?.prediction.baselineProbs ?? null;
+
+                    return (
+                      <div className="space-y-1.5">
+                        <div className="text-xs sm:text-sm font-extrabold text-white">
+                          {entry.title}
+                        </div>
+                        {correctionReason ? (
+                          <div className="rounded-lg bg-amber-500/10 border border-amber-400/25 px-3 py-2 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                              <span className="inline-flex items-center gap-1 font-extrabold text-amber-300">
+                                <BrainCircuit className="w-3.5 h-3.5" />
+                                修正原因说明
+                              </span>
+                              {entry.pickBefore && entry.pickAfter && (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-950/80 border border-amber-400/30 text-amber-200 font-bold text-[10px]">
+                                  <span>初判 {entry.pickBefore}</span>
+                                  <ArrowRight className="w-2.5 h-2.5" />
+                                  <span>修正 {entry.pickAfter}</span>
+                                </span>
+                              )}
+                              {baseProbs && (
+                                <span className="text-[10px] text-slate-400 font-mono">
+                                  初判概率 主{baseProbs[0]}%/平{baseProbs[1]}%/客{baseProbs[2]}%
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-slate-100 leading-relaxed">
+                              {correctionReason}
+                            </p>
+                          </div>
+                        ) : (
+                          entry.summary && (
+                            <p className="text-xs text-slate-300 leading-relaxed">
+                              {entry.summary}
+                            </p>
+                          )
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {/* Structured Domain Telemetry Chips */}
                   <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -1683,10 +1727,61 @@ export const SystemLogsView: React.FC<SystemLogsViewProps> = ({
                         </div>
                       )}
 
+                      {(() => {
+                        const detailsObj = entry.details as Record<string, unknown> | undefined;
+                        const appliedList = Array.isArray(detailsObj?.appliedExperiences)
+                          ? detailsObj.appliedExperiences.filter(
+                              (x): x is string => typeof x === 'string' && x.trim().length > 0
+                            )
+                          : [];
+                        const riskList = Array.isArray(detailsObj?.riskTags)
+                          ? detailsObj.riskTags.filter(
+                              (x): x is string => typeof x === 'string' && x.trim().length > 0
+                            )
+                          : [];
+
+                        if (appliedList.length === 0 && riskList.length === 0) return null;
+
+                        return (
+                          <div className="rounded-xl bg-slate-950/80 border border-slate-800 p-3 space-y-2 text-[11px]">
+                            {riskList.length > 0 && (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-bold text-slate-400">风险信号：</span>
+                                {riskList.map((tag) => (
+                                  <span
+                                    key={tag}
+                                    className="px-2 py-0.5 rounded bg-amber-400/15 border border-amber-400/30 text-amber-300 font-semibold text-[10px]"
+                                  >
+                                    {tag}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                            {appliedList.length > 0 && (
+                              <div className="space-y-1">
+                                <div className="font-bold text-slate-400">
+                                  本次校准触发的经验与情报依据：
+                                </div>
+                                <ul className="list-disc pl-4 space-y-0.5 text-slate-200 leading-relaxed">
+                                  {appliedList.map((item, idx) => (
+                                    <li key={idx}>{humanizeExperienceBullet(item)}</li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
+
                       {entry.details && Object.keys(entry.details).length > 0 && (
-                        <pre className="rounded-xl bg-slate-950 border border-slate-800 p-3 text-[11px] font-mono text-slate-300 overflow-x-auto max-h-72">
-                          {JSON.stringify(entry.details, null, 2)}
-                        </pre>
+                        <details className="group">
+                          <summary className="text-[11px] font-semibold text-slate-400 hover:text-slate-200 cursor-pointer select-none">
+                            查看原始结构化数据 (JSON)
+                          </summary>
+                          <pre className="mt-1.5 rounded-xl bg-slate-950 border border-slate-800 p-3 text-[11px] font-mono text-slate-300 overflow-x-auto max-h-72">
+                            {JSON.stringify(entry.details, null, 2)}
+                          </pre>
+                        </details>
                       )}
                     </div>
                   )}

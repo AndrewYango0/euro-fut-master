@@ -487,6 +487,23 @@ def seed_logs_from_existing_snapshots(output_dir: Path = DEFAULT_OUTPUT_DIR) -> 
             m_label = f"{m.get('homeNameZh', '')} vs {m.get('awayNameZh', '')}"
             p_ts = pred.get("predictedAt") or hub_ts
             applied = pred.get("appliedExperiences") or []
+            correction_reason = str(pred.get("correctionReason") or "").strip()
+            fallback_summary = (
+                f"由初判【{pred.get('baselinePickLabel', pred.get('baselinePickCode'))}】调整为【{pred.get('pickLabel')}】；"
+                f"{'；'.join(applied[:2]) if applied else pred.get('insight', '')[:90]}"
+            )
+            mod_details: dict[str, Any] = {
+                "issueCode": m.get("issueCode"),
+                "dateBj": m.get("dateBj"),
+                "timeBj": m.get("timeBj"),
+                "appliedExperiences": applied,
+                "riskTags": pred.get("riskTags") or [],
+                "calibratedProbs": [pred.get("homeWinProb"), pred.get("drawProb"), pred.get("awayWinProb")],
+            }
+            if correction_reason:
+                mod_details["correctionReason"] = correction_reason
+            if pred.get("baselineProbs"):
+                mod_details["baselineProbs"] = pred.get("baselineProbs")
             entries.append(
                 make_log_entry(
                     category="ai_prediction",
@@ -494,7 +511,7 @@ def seed_logs_from_existing_snapshots(output_dir: Path = DEFAULT_OUTPUT_DIR) -> 
                     source="AI 经验校准规则引擎",
                     action="AI_PICK_MODIFIED",
                     title=f"{m_label} 赛前 AI 预测方向经经验库修正",
-                    summary=f"由基线【{pred.get('baselinePickLabel', pred.get('baselinePickCode'))}】调整为【{pred.get('pickLabel')}】；命中规则：{'；'.join(applied[:2]) if applied else pred.get('insight', '')[:90]}",
+                    summary=correction_reason or fallback_summary,
                     timestamp=p_ts,
                     log_id=stable_log_id("seed_ai_mod", f"{m.get('id')}|{p_ts}"),
                     league_id=m.get("leagueId"),
@@ -506,13 +523,7 @@ def seed_logs_from_existing_snapshots(output_dir: Path = DEFAULT_OUTPUT_DIR) -> 
                     pick_after=str(pred.get("pickLabel") or ""),
                     prob_summary=f"主 {pred.get('homeWinProb')}% / 平 {pred.get('drawProb')}% / 客 {pred.get('awayWinProb')}%",
                     delta_summary=f"xG {pred.get('homeXg')} : {pred.get('awayXg')} · 信心 {pred.get('confidence')}%",
-                    details={
-                        "issueCode": m.get("issueCode"),
-                        "dateBj": m.get("dateBj"),
-                        "timeBj": m.get("timeBj"),
-                        "appliedExperiences": applied,
-                        "riskTags": pred.get("riskTags") or [],
-                    },
+                    details=mod_details,
                 )
             )
 
