@@ -559,6 +559,77 @@ def load_latest_cards_context() -> tuple[str, dict[str, Any], dict[str, Any], di
     return latest_month, club_map, card_by_id, coach_by_club, card_by_league_name
 
 
+def load_historical_monthly_ratings(
+    latest_club_map: dict[str, Any],
+    latest_card_by_id: dict[str, Any],
+    latest_coach_by_club: dict[str, Any],
+) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+    """
+    Loads per-month club & coach rating snapshots plus a pure pre-season EA FC `baseOvr` snapshot
+    (`'__base__'`). Used so historical walk-forward evaluation NEVER peeks at future monthly OVR updates!
+    """
+    monthly_clubs: dict[str, dict[str, Any]] = {}
+    monthly_coaches: dict[str, dict[str, Any]] = {}
+
+    # 1. Build pure pre-season baseline from EA FC `baseOvr` (strictly before any 2026-27 match)
+    players_by_club: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for card in latest_card_by_id.values():
+        if card.get("role") == "player":
+            players_by_club[card["clubId"]].append(card)
+
+    base_clubs: dict[str, Any] = {}
+    for cid, cl in latest_club_map.items():
+        c_players = players_by_club.get(cid, [])
+        fwds = sorted([float(x.get("baseOvr") or x.get("ovr") or 75) for x in c_players if x.get("positionGroup") == "FWD"], reverse=True)[:3]
+        mids = sorted([float(x.get("baseOvr") or x.get("ovr") or 75) for x in c_players if x.get("positionGroup") == "MID"], reverse=True)[:4]
+        defs = sorted([float(x.get("baseOvr") or x.get("ovr") or 75) for x in c_players if x.get("positionGroup") in ("DEF", "GK")], reverse=True)[:5]
+        top11 = sorted([float(x.get("baseOvr") or x.get("ovr") or 75) for x in c_players], reverse=True)[:11]
+        base_avg = round(sum(top11) / max(1, len(top11)), 1) if top11 else float(cl.get("avgSquadOvr") or 78)
+        base_clubs[cid] = {
+            **cl,
+            "avgSquadOvr": base_avg,
+            "attRating": round(sum(fwds) / max(1, len(fwds))) if fwds else round(base_avg),
+            "midRating": round(sum(mids) / max(1, len(mids))) if mids else round(base_avg),
+            "defRating": round(sum(defs) / max(1, len(defs))) if defs else round(base_avg),
+            "weeklyIntel": None,
+        }
+
+    base_coaches: dict[str, Any] = {}
+    for cid, coach in latest_coach_by_club.items():
+        base_coaches[cid] = {
+            **coach,
+            "ovr": float(coach.get("baseOvr") or coach.get("ovr") or 79),
+        }
+
+    monthly_clubs["__base__"] = base_clubs
+    monthly_coaches["__base__"] = base_coaches
+
+    # 2. Load each archived monthly snapshot (strip current weeklyIntel so old months never leak Dec injuries)
+    for mf in sorted(MONTHS_DIR.glob("????-??.json")):
+        m_key = mf.stem
+        try:
+            mds = json.loads(mf.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        monthly_clubs[m_key] = {
+            c["id"]: {**c, "weeklyIntel": None}
+            for c in mds.get("clubs", [])
+        }
+        monthly_coaches[m_key] = {
+            card["clubId"]: card
+            for card in mds.get("cards", [])
+            if card.get("role") == "coach"
+        }
+
+    return monthly_clubs, monthly_coaches
+
+
+def resolve_prior_month_key(match_month: str, available_months: list[str]) -> str:
+    """Returns the latest monthly snapshot key strictly earlier than `match_month`, or `'__base__'`."""
+    prior = [mk for mk in available_months if mk != "__base__" and mk < match_month]
+    return prior[-1] if prior else "__base__"
+
+
 def load_standings_zones() -> dict[str, dict[str, Any]]:
     """Returns clubId -> { zoneLabel, zoneColor, rank, points, played, wins, draws, losses, gf, ga }."""
     info: dict[str, dict[str, Any]] = {}
@@ -804,6 +875,10 @@ def fetch_official_lineups_for_imminent_matches(
 
 def build_match_hub(refresh: bool = False) -> None:
     latest_month, club_map, card_by_id, coach_by_club, card_by_league_name = load_latest_cards_context()
+    historical_club_maps, historical_coach_maps = load_historical_monthly_ratings(
+        club_map, card_by_id, coach_by_club
+    )
+    available_month_keys = sorted(k for k in historical_club_maps.keys() if k != "__base__")
     coaches_reg: dict[str, Any] = json.loads(COACHES_FILE.read_text(encoding="utf-8"))
 
     if refresh:
@@ -1304,11 +1379,19 @@ def build_match_hub(refresh: bool = False) -> None:
         h_rest, h_next_gap, h_next_opp = h_gap["restDays"], h_gap["nextGapDays"], h_gap["nextOpp"]
         a_rest, a_next_gap, a_next_opp = a_gap["restDays"], a_gap["nextGapDays"], a_gap["nextOpp"]
 
-        # FIFA squad & coach ratings
-        h_club = club_map.get(h_cid) or {}
-        a_club = club_map.get(a_cid) or {}
-        h_coach = coach_by_club.get(h_cid) or {}
-        a_coach = coach_by_club.get(a_cid) or {}
+        # FIFA squad & coach ratings (ZERO future leakage: completed matches only see strictly prior month or pre-season baseOvr!)
+        if m["status"] == "pre":
+            eff_club_map = club_map
+            eff_coach_map = coach_by_club
+        else:
+            prior_mkey = resolve_prior_month_key(m["month"], available_month_keys)
+            eff_club_map = historical_club_maps.get(prior_mkey) or historical_club_maps["__base__"]
+            eff_coach_map = historical_coach_maps.get(prior_mkey) or historical_coach_maps["__base__"]
+
+        h_club = eff_club_map.get(h_cid) or club_map.get(h_cid) or {}
+        a_club = eff_club_map.get(a_cid) or club_map.get(a_cid) or {}
+        h_coach = eff_coach_map.get(h_cid) or coach_by_club.get(h_cid) or {}
+        a_coach = eff_coach_map.get(a_cid) or coach_by_club.get(a_cid) or {}
 
         h_att = float(h_club.get("attRating") or 78)
         h_mid = float(h_club.get("midRating") or 78)
@@ -1545,6 +1628,7 @@ def build_match_hub(refresh: bool = False) -> None:
         cards_by_club=cards_by_club,
         leagues_meta=LEAGUES,
         output_dir=OUTPUT_DIR,
+        historical_club_maps=historical_club_maps,
     )
 
     # Third pass: build 5-League Deep Database Hubs (Standings Total/Home/Away, Season Leaders, Handicap/OU/Goals Stats)

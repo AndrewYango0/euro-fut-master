@@ -42,7 +42,11 @@ import {
   loadOfficialMatchLineupSnapshot,
   PRE_KICKOFF_PROBE_MINUTES,
 } from '../utils/officialLineupService';
-import { ResolvedPredictionTimeInfo } from '../utils/predictionTime';
+import {
+  formatLeadBeforeKickoff,
+  formatTimestampBj,
+  ResolvedPredictionTimeInfo,
+} from '../utils/predictionTime';
 
 interface MatchAnalysisModalProps {
   match: MatchItem | null;
@@ -2147,6 +2151,32 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
                         ★ 历史经验校准成功挽救原基线({reviewRecord.predicted.baselinePickLabel})失误
                       </span>
                     )}
+                    {(() => {
+                      const isRealFrozen = reviewRecord.snapshotSource !== 'walk_forward';
+                      const parsed = formatTimestampBj(reviewRecord.predicted.predictedAt);
+                      const koMs = Date.parse(match.kickoffUtc);
+                      const validPre = parsed && (!Number.isFinite(koMs) || parsed.epochMs < koMs);
+                      const lead =
+                        validPre && Number.isFinite(koMs)
+                          ? formatLeadBeforeKickoff(parsed.epochMs, koMs)
+                          : '';
+                      return isRealFrozen && validPre ? (
+                        <span
+                          title={`真实赛前冻结时间：${parsed.fullBj}${lead ? ` (${lead})` : ''}`}
+                          className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/35 text-emerald-300 font-mono font-bold"
+                        >
+                          🔒 实盘赛前冻结 {parsed.shortBj}
+                          {lead ? ` · ${lead}` : ''}
+                        </span>
+                      ) : (
+                        <span
+                          title="该场开赛前未捕获实盘冻结快照，以下比对基于当月前底盘 OVR 的无泄露滚动回测"
+                          className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300 font-bold"
+                        >
+                          ↺ 历史滚动回测（无赛前实盘快照）
+                        </span>
+                      );
+                    })()}
                   </div>
                   <p className="text-xs text-slate-200 leading-relaxed">
                     {reviewRecord.rootCauseSummary}
@@ -2170,14 +2200,20 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
               {/* 6-Dimension AI vs Actual Side-by-Side Table */}
               <div className="rounded-xl bg-slate-900/90 border border-slate-800 p-4 space-y-3">
                 <h4 className="text-xs font-extrabold text-white">
-                  AI 赛前各维度推演 vs 当天比赛实际情况逐项比对表
+                  {reviewRecord.snapshotSource !== 'walk_forward'
+                    ? 'AI 赛前实盘冻结快照 vs 当天比赛实际情况逐项比对表'
+                    : 'AI 历史无泄露回测推演 vs 当天比赛实际情况逐项比对表（无赛前实盘快照）'}
                 </h4>
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs text-left">
                     <thead>
                       <tr className="text-[11px] text-slate-400 border-b border-slate-800">
                         <th className="py-2 pr-3">比对维度</th>
-                        <th className="py-2 px-3">AI 赛前分析预测</th>
+                        <th className="py-2 px-3">
+                          {reviewRecord.snapshotSource !== 'walk_forward'
+                            ? 'AI 赛前实盘冻结预测'
+                            : '历史回测推演（参考）'}
+                        </th>
                         <th className="py-2 px-3">当天比赛实际情况</th>
                         <th className="py-2 pl-3 text-right">是否有出入</th>
                       </tr>

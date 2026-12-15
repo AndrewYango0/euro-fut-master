@@ -790,11 +790,21 @@ export const App: React.FC = () => {
                   className="hover:underline cursor-pointer text-left"
                   title="点击查看每次AI分析与当天实况比对档案、错因总结与降错经验库"
                 >
-                  AI复盘进化:{' '}
-                  <strong className="text-emerald-400">
-                    错误率 {mergedReviewLedger.walkForwardValidation.baselineErrorRatePct}% →{' '}
-                    {mergedReviewLedger.walkForwardValidation.calibratedErrorRatePct}%
-                  </strong>
+                  AI复盘:{' '}
+                  {mergedReviewLedger.frozenLiveValidation &&
+                  mergedReviewLedger.frozenLiveValidation.totalMatches > 0 ? (
+                    <strong className="text-emerald-400">
+                      实盘冻结 {mergedReviewLedger.frozenLiveValidation.totalMatches}场(命中
+                      {mergedReviewLedger.frozenLiveValidation.hitRatePct}%) · 回测错误率{' '}
+                      {mergedReviewLedger.walkForwardValidation.baselineErrorRatePct}%→
+                      {mergedReviewLedger.walkForwardValidation.calibratedErrorRatePct}%
+                    </strong>
+                  ) : (
+                    <strong className="text-emerald-400">
+                      错误率 {mergedReviewLedger.walkForwardValidation.baselineErrorRatePct}% →{' '}
+                      {mergedReviewLedger.walkForwardValidation.calibratedErrorRatePct}%
+                    </strong>
+                  )}
                 </button>
               )}
               <span>

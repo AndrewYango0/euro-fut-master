@@ -33,9 +33,11 @@ import {
   UserMatchReviewNote,
 } from '../types/football';
 import { downloadAiReviewArchive } from '../utils/aiReviewEngine';
+import { formatLeadBeforeKickoff, formatTimestampBj } from '../utils/predictionTime';
 import {
   ReviewCenterPrefs,
   ReviewDiscrepancyFilter,
+  ReviewSnapshotScope,
   ReviewSubTab,
 } from '../utils/userPreferences';
 
@@ -104,6 +106,7 @@ export const AiReviewCenterView: React.FC<AiReviewCenterViewProps> = ({
   onJumpToClub,
 }) => {
   const { subTab, leagueFilter, discrepancyFilter, causeFilter } = reviewPrefs;
+  const snapshotScope: ReviewSnapshotScope = reviewPrefs.snapshotScope || 'all';
 
   const [clubSearch, setClubSearch] = useState('');
   const [clubLeagueFilter, setClubLeagueFilter] = useState<'all' | LeagueId>('all');
@@ -124,24 +127,77 @@ export const AiReviewCenterView: React.FC<AiReviewCenterViewProps> = ({
 
   const matchMap = useMemo(() => new Map(matches.map((m) => [m.id, m])), [matches]);
 
-  const latestDate = ledger.dailySummaries[0]?.dateBj || '';
+  // Separate authentic strictly-pre-kickoff frozen live stats from historical walk-forward backtests
+  const frozenStats = useMemo(() => {
+    const frozenReviews = ledger.reviews.filter((r) => r.snapshotSource !== 'walk_forward');
+    const backtestCount = ledger.reviews.length - frozenReviews.length;
+    if (ledger.frozenLiveValidation && ledger.frozenLiveValidation.totalMatches === frozenReviews.length) {
+      return {
+        ...ledger.frozenLiveValidation,
+        backtestCount,
+      };
+    }
+    const total = frozenReviews.length;
+    const hitCount = frozenReviews.filter((r) => r.comparison.primaryHit).length;
+    const missCount = total - hitCount;
+    const singles = frozenReviews.filter((r) => !r.predicted.pickCode.includes('/'));
+    const singleHits = singles.filter((r) => r.comparison.primaryHit).length;
+    const ouHits = frozenReviews.filter((r) => r.comparison.ouHit).length;
+    const top6Hits = frozenReviews.filter((r) => r.comparison.exactScoreRank !== null).length;
+    const bankers = frozenReviews.filter((r) => r.predicted.isBanker);
+    const bankerErr = bankers.filter((r) => !r.comparison.primaryHit).length;
+    const brierSum = frozenReviews.reduce((s, r) => s + r.comparison.brierScore, 0);
+    const dates = frozenReviews.map((r) => r.dateBj).sort();
+    return {
+      totalMatches: total,
+      hitCount,
+      missCount,
+      hitRatePct: total > 0 ? Number(((hitCount / total) * 100).toFixed(2)) : 0,
+      errorRatePct: total > 0 ? Number(((missCount / total) * 100).toFixed(2)) : 0,
+      singlePickCount: singles.length,
+      singlePrecisionPct: singles.length > 0 ? Number(((singleHits / singles.length) * 100).toFixed(2)) : 0,
+      brierScore: total > 0 ? Number((brierSum / total).toFixed(4)) : 0,
+      ouAccuracyPct: total > 0 ? Number(((ouHits / total) * 100).toFixed(2)) : 0,
+      bankerCount: bankers.length,
+      bankerErrorPct: bankers.length > 0 ? Number(((bankerErr / bankers.length) * 100).toFixed(2)) : 0,
+      exactScoreTop6CoveragePct: total > 0 ? Number(((top6Hits / total) * 100).toFixed(1)) : 0,
+      firstDateBj: dates[0] || null,
+      lastDateBj: dates[dates.length - 1] || null,
+      backtestCount,
+    };
+  }, [ledger.reviews, ledger.frozenLiveValidation]);
+
+  const scopedDailySummaries = useMemo(() => {
+    if (snapshotScope === 'frozen_only') {
+      return ledger.dailySummaries.filter((d) => {
+        if (typeof d.frozenCount === 'number') return d.frozenCount > 0;
+        return ledger.reviews.some(
+          (r) => r.dateBj === d.dateBj && r.snapshotSource !== 'walk_forward'
+        );
+      });
+    }
+    return ledger.dailySummaries;
+  }, [ledger.dailySummaries, ledger.reviews, snapshotScope]);
+
+  const latestDate = scopedDailySummaries[0]?.dateBj || ledger.dailySummaries[0]?.dateBj || '';
   const effectiveDate = useMemo(() => {
     if (reviewPrefs.selectedDate === 'all') return 'all';
     if (reviewPrefs.selectedDate === 'latest' || !reviewPrefs.selectedDate) return latestDate;
-    const exists = ledger.dailySummaries.some((d) => d.dateBj === reviewPrefs.selectedDate);
+    const exists = scopedDailySummaries.some((d) => d.dateBj === reviewPrefs.selectedDate);
     return exists ? reviewPrefs.selectedDate : latestDate;
-  }, [reviewPrefs.selectedDate, latestDate, ledger.dailySummaries]);
+  }, [reviewPrefs.selectedDate, latestDate, scopedDailySummaries]);
 
   const activeDailySummary = useMemo(
     () =>
       effectiveDate !== 'all'
-        ? ledger.dailySummaries.find((d) => d.dateBj === effectiveDate) || null
+        ? scopedDailySummaries.find((d) => d.dateBj === effectiveDate) || null
         : null,
-    [ledger.dailySummaries, effectiveDate]
+    [scopedDailySummaries, effectiveDate]
   );
 
   const filteredReviews = useMemo(() => {
     return ledger.reviews.filter((r) => {
+      if (snapshotScope === 'frozen_only' && r.snapshotSource === 'walk_forward') return false;
       if (effectiveDate !== 'all' && r.dateBj !== effectiveDate) return false;
       if (leagueFilter !== 'all' && r.leagueId !== leagueFilter) return false;
       if (discrepancyFilter === 'discrepancy_only' && r.comparison.discrepancyLevel === 'exact') {
@@ -164,7 +220,7 @@ export const AiReviewCenterView: React.FC<AiReviewCenterViewProps> = ({
       }
       return true;
     });
-  }, [ledger.reviews, effectiveDate, leagueFilter, discrepancyFilter, causeFilter]);
+  }, [ledger.reviews, snapshotScope, effectiveDate, leagueFilter, discrepancyFilter, causeFilter]);
 
   const filteredClubProfiles = useMemo(() => {
     const q = clubSearch.trim().toLowerCase();
@@ -297,11 +353,12 @@ export const AiReviewCenterView: React.FC<AiReviewCenterViewProps> = ({
                 AI 赛后实况比对 · 错因归因 · 经验反哺闭环引擎
               </span>
               <span className="text-[11px] text-slate-400 font-mono">
-                已归档 {ledger.matchdaysReviewed} 个比赛日 · {ledger.totalReviewed} 场完场全维比对
+                实盘赛前冻结 <strong className="text-emerald-300">{frozenStats.totalMatches}</strong> 场 · 历史无泄露回测{' '}
+                <strong className="text-slate-200">{frozenStats.backtestCount}</strong> 场（共 {ledger.matchdaysReviewed} 比赛日）
               </span>
             </div>
             <p className="text-xs text-slate-300 leading-relaxed">
-              系统在赛前自动冻结每场 AI 预测快照与盘口，完场后逐场比对实际比分、场面射门、红黄牌与大小球走势，自动总结偏差根因并沉淀为联赛/球队校准经验反哺后续赛事推演。
+              系统严格遵循「开赛前时间门禁 (`ts &lt; kickoffUtc`)」：开赛前自动冻结实盘快照与盘口，开赛后永不覆写；历史无快照老比赛单独标注为无未来泄露滚动回测（仅用当月前底盘 OVR），与实盘战绩严格分账统计。
             </p>
           </div>
 
@@ -327,15 +384,44 @@ export const AiReviewCenterView: React.FC<AiReviewCenterViewProps> = ({
           </div>
         </div>
 
-        {/* 4 Closed-Loop Metric Cards */}
+        {/* 4 Closed-Loop Metric Cards (Real Frozen Live Stats Strictly Separated from Historical Backtest!) */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="rounded-xl bg-slate-950/85 border border-emerald-500/35 p-3.5 space-y-1">
+          <div className="rounded-xl bg-slate-950/85 border border-emerald-500/45 p-3.5 space-y-1">
+            <div className="flex items-center justify-between text-[11px] text-emerald-300 font-bold">
+              <span>🔒 实盘赛前冻结战绩（真实口径）</span>
+              <ShieldCheck className="w-4 h-4 text-emerald-400" />
+            </div>
+            {frozenStats.totalMatches > 0 ? (
+              <>
+                <div className="flex items-baseline gap-2">
+                  <span className="font-fut text-2xl font-bold text-emerald-400">
+                    {frozenStats.hitRatePct}%
+                  </span>
+                  <span className="text-xs text-slate-300 font-mono">
+                    命中 ({frozenStats.hitCount}/{frozenStats.totalMatches}场)
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[10px] font-extrabold">
+                    错误率 {frozenStats.errorRatePct}%
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  100% 赛前锁定 ({frozenStats.firstDateBj?.slice(5)}~{frozenStats.lastDateBj?.slice(5)}) · 单选命中{' '}
+                  <strong className="text-white">{frozenStats.singlePrecisionPct}%</strong> · 大小球{' '}
+                  <strong className="text-sky-300">{frozenStats.ouAccuracyPct}%</strong>
+                </p>
+              </>
+            ) : (
+              <p className="text-xs text-slate-400 pt-1">等待首批赛前冻结场次完场结算</p>
+            )}
+          </div>
+
+          <div className="rounded-xl bg-slate-950/85 border border-amber-400/30 p-3.5 space-y-1">
             <div className="flex items-center justify-between text-[11px] text-slate-400">
-              <span>AI 首推错误率 (滚动回测验证)</span>
-              <TrendingDown className="w-4 h-4 text-emerald-400" />
+              <span>全季错误率对比（含 {frozenStats.backtestCount} 场历史回测）</span>
+              <TrendingDown className="w-4 h-4 text-amber-400" />
             </div>
             <div className="flex items-baseline gap-2">
-              <span className="font-fut text-2xl font-bold text-emerald-400">
+              <span className="font-fut text-2xl font-bold text-amber-300">
                 {wf.calibratedErrorRatePct}%
               </span>
               <span className="text-xs text-slate-400 line-through font-mono">
@@ -346,46 +432,27 @@ export const AiReviewCenterView: React.FC<AiReviewCenterViewProps> = ({
               </span>
             </div>
             <p className="text-[11px] text-slate-400">
-              历史经验库成功纠偏 <strong className="text-white">{wf.fixedMatchesCount}</strong>{' '}
-              场原基线失误（相对降错 {wf.relativeErrorReductionPct}%）
-            </p>
-          </div>
-
-          <div className="rounded-xl bg-slate-950/85 border border-amber-400/30 p-3.5 space-y-1">
-            <div className="flex items-center justify-between text-[11px] text-slate-400">
-              <span>单选直推命中率 & 稳胆容错</span>
-              <Target className="w-4 h-4 text-amber-400" />
-            </div>
-            <div className="flex items-baseline gap-2">
-              <span className="font-fut text-2xl font-bold text-amber-300">
-                {wf.calibratedSinglePrecisionPct}%
-              </span>
-              <span className="text-xs text-emerald-400 font-bold">
-                +{(wf.calibratedSinglePrecisionPct - wf.baselineSinglePrecisionPct).toFixed(2)}%
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-400">
-              稳胆翻车率由 {wf.baselineBankerErrorPct}% 压降至{' '}
-              <strong className="text-emerald-300">{wf.calibratedBankerErrorPct}%</strong>
+              无未来 OVR 泄露回测 + 实盘汇总 · 纠偏 <strong className="text-white">{wf.fixedMatchesCount}</strong> 场原基线失误
             </p>
           </div>
 
           <div className="rounded-xl bg-slate-950/85 border border-sky-400/30 p-3.5 space-y-1">
             <div className="flex items-center justify-between text-[11px] text-slate-400">
-              <span>大小 2.5 球准确率 & 波胆覆盖</span>
-              <Layers className="w-4 h-4 text-sky-400" />
+              <span>全季单选精度 / 大小2.5 / 波胆</span>
+              <Target className="w-4 h-4 text-sky-400" />
             </div>
             <div className="flex items-baseline gap-2">
               <span className="font-fut text-2xl font-bold text-sky-300">
-                {wf.calibratedOuAccuracyPct}%
+                {wf.calibratedSinglePrecisionPct}%
               </span>
+              <span className="text-xs text-slate-400">单选命中</span>
               <span className="text-xs text-emerald-400 font-bold">
-                +{(wf.calibratedOuAccuracyPct - wf.baselineOuAccuracyPct).toFixed(2)}%
+                大小 {wf.calibratedOuAccuracyPct}%
               </span>
             </div>
             <p className="text-[11px] text-slate-400">
-              Top6 波胆实况覆盖率 <strong className="text-white">{wf.exactScoreTop6CoveragePct}%</strong>{' '}
-              · Brier {wf.calibratedBrierScore}
+              稳胆错误率 <strong className="text-emerald-300">{wf.calibratedBankerErrorPct}%</strong> · Top6波胆{' '}
+              <strong className="text-white">{wf.exactScoreTop6CoveragePct}%</strong> · Brier {wf.calibratedBrierScore}
             </p>
           </div>
 
@@ -469,6 +536,38 @@ export const AiReviewCenterView: React.FC<AiReviewCenterViewProps> = ({
         <div className="space-y-4">
           {/* Date Selector & Multi-Dimensional Discrepancy Filter Bar */}
           <div className="rounded-2xl bg-slate-900/85 border border-slate-800 p-4 space-y-3">
+            {/* Source Authenticity Scope Toggle (Real Frozen Pre-Kickoff vs All Including Backtest) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-800/70">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="text-slate-400 font-bold mr-1">样本口径:</span>
+                <button
+                  type="button"
+                  onClick={() => onUpdatePrefs({ snapshotScope: 'frozen_only', selectedDate: 'latest' })}
+                  className={`px-3 py-1 rounded-lg font-extrabold border cursor-pointer transition-all ${
+                    snapshotScope === 'frozen_only'
+                      ? 'bg-emerald-500 text-slate-950 border-emerald-400 shadow'
+                      : 'bg-slate-950 text-emerald-300 border-emerald-500/35 hover:border-emerald-400'
+                  }`}
+                >
+                  🔒 仅看真实赛前实盘 ({frozenStats.totalMatches}场)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onUpdatePrefs({ snapshotScope: 'all' })}
+                  className={`px-3 py-1 rounded-lg font-bold border cursor-pointer transition-all ${
+                    snapshotScope === 'all'
+                      ? 'bg-amber-400 text-slate-950 border-amber-300 shadow'
+                      : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-600'
+                  }`}
+                >
+                  全部场次 · 含历史回测 ({ledger.totalReviewed}场)
+                </button>
+              </div>
+              <span className="text-[11px] text-slate-400">
+                🔒 绿标 = 开赛前真实冻结快照 · ↺ 灰标 = 上线前历史比赛的无未来泄露滚动回测
+              </span>
+            </div>
+
             <div className="flex flex-wrap items-center justify-between gap-2">
               {/* Quick Recent Matchday Pills */}
               <div className="flex flex-wrap items-center gap-1.5">
@@ -476,19 +575,29 @@ export const AiReviewCenterView: React.FC<AiReviewCenterViewProps> = ({
                   <Calendar className="w-3.5 h-3.5 text-amber-400" />
                   比赛日:
                 </span>
-                {ledger.dailySummaries.slice(0, 7).map((ds) => {
+                {scopedDailySummaries.slice(0, 7).map((ds) => {
                   const isSel = effectiveDate === ds.dateBj;
+                  const isFrozenDay =
+                    typeof ds.frozenCount === 'number'
+                      ? ds.frozenCount > 0
+                      : ledger.reviews.some(
+                          (r) => r.dateBj === ds.dateBj && r.snapshotSource !== 'walk_forward'
+                        );
                   return (
                     <button
                       key={ds.dateBj}
                       type="button"
                       onClick={() => onUpdatePrefs({ selectedDate: ds.dateBj })}
+                      title={isFrozenDay ? '含真实赛前冻结实盘记录' : '历史无泄露回测记录'}
                       className={`px-2.5 py-1 rounded-lg text-xs font-bold border cursor-pointer transition-all ${
                         isSel
                           ? 'bg-amber-400 text-slate-950 border-amber-300'
+                          : isFrozenDay
+                          ? 'bg-emerald-950/35 text-emerald-200 border-emerald-500/35 hover:border-emerald-400'
                           : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-600'
                       }`}
                     >
+                      {isFrozenDay ? '🔒 ' : ''}
                       {ds.dateBj.slice(5)} ({ds.hitCount}/{ds.totalMatches})
                     </button>
                   );
@@ -498,10 +607,14 @@ export const AiReviewCenterView: React.FC<AiReviewCenterViewProps> = ({
                   onChange={(e) => onUpdatePrefs({ selectedDate: e.target.value })}
                   className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700 text-xs font-bold text-amber-300 cursor-pointer"
                 >
-                  <option value="all">全部 {ledger.matchdaysReviewed} 个比赛日总览</option>
-                  {ledger.dailySummaries.map((ds) => (
+                  <option value="all">
+                    {snapshotScope === 'frozen_only'
+                      ? `全部 ${scopedDailySummaries.length} 个实盘比赛日`
+                      : `全部 ${ledger.matchdaysReviewed} 个比赛日总览`}
+                  </option>
+                  {scopedDailySummaries.map((ds) => (
                     <option key={ds.dateBj} value={ds.dateBj}>
-                      {ds.dateBj} (完场{ds.totalMatches} · 命中{ds.hitCount} · 失误{ds.missCount})
+                      {ds.dateBj} {(ds.frozenCount || 0) > 0 ? '[实盘]' : '[回测]'} (完场{ds.totalMatches} · 命中{ds.hitCount} · 失误{ds.missCount})
                     </option>
                   ))}
                 </select>
@@ -580,6 +693,15 @@ export const AiReviewCenterView: React.FC<AiReviewCenterViewProps> = ({
                     <span className="font-extrabold text-amber-300">
                       {activeDailySummary.dateBj} 当日实况比对总结
                     </span>
+                    {(activeDailySummary.frozenCount || 0) > 0 ? (
+                      <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/35 text-emerald-300 text-[11px] font-extrabold">
+                        🔒 实盘赛前冻结 ({activeDailySummary.frozenCount}/{activeDailySummary.totalMatches}场)
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300 text-[11px] font-bold">
+                        ↺ 历史无泄露回测（无赛前实盘快照）
+                      </span>
+                    )}
                     <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[11px] font-bold">
                       命中 {activeDailySummary.hitCount}/{activeDailySummary.totalMatches} (错误率{' '}
                       {activeDailySummary.errorRatePct}%)
@@ -698,16 +820,59 @@ export const AiReviewCenterView: React.FC<AiReviewCenterViewProps> = ({
 
                     {/* 3-Column Comparison Grid: AI Pre-Match vs Actual Match Telemetry vs Discrepancy & Lesson */}
                     <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 text-xs">
-                      {/* Col 1: Pre-Match AI Analysis */}
+                      {/* Col 1: Pre-Match AI Analysis (Explicitly distinguishes Real Frozen Snapshot vs Backtest) */}
                       <div className="lg:col-span-4 rounded-xl bg-slate-950/85 border border-slate-800/90 p-3 space-y-1.5">
-                        <div className="text-[11px] font-extrabold text-amber-300 flex items-center justify-between">
-                          <span>① AI 赛前分析快照</span>
-                          {rev.predicted.isBanker && (
-                            <span className="px-1.5 py-0.2 rounded bg-amber-400/20 text-amber-300 text-[10px]">
-                              稳胆标记
-                            </span>
-                          )}
-                        </div>
+                        {(() => {
+                          const isRealFrozen = rev.snapshotSource !== 'walk_forward';
+                          const rawTs =
+                            rev.predicted.predictedAt ||
+                            (mObj?.prediction.predictedAt &&
+                            Date.parse(mObj.prediction.predictedAt) < Date.parse(mObj.kickoffUtc)
+                              ? mObj.prediction.predictedAt
+                              : null);
+                          const parsedTs = formatTimestampBj(rawTs);
+                          const koMs = mObj ? Date.parse(mObj.kickoffUtc) : NaN;
+                          const isStrictPre =
+                            parsedTs && (!Number.isFinite(koMs) || parsedTs.epochMs < koMs);
+                          const leadTxt =
+                            isStrictPre && Number.isFinite(koMs)
+                              ? formatLeadBeforeKickoff(parsedTs.epochMs, koMs)
+                              : '';
+                          return (
+                            <>
+                              <div className="text-[11px] font-extrabold flex items-center justify-between gap-1.5">
+                                <span className={isRealFrozen ? 'text-emerald-300' : 'text-slate-300'}>
+                                  {isRealFrozen
+                                    ? '① AI 赛前实盘冻结快照'
+                                    : '① 历史滚动回测推演（非实盘）'}
+                                </span>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  {rev.predicted.isBanker && (
+                                    <span className="px-1.5 py-0.2 rounded bg-amber-400/20 text-amber-300 text-[10px]">
+                                      稳胆
+                                    </span>
+                                  )}
+                                  {isRealFrozen && isStrictPre ? (
+                                    <span
+                                      title={`真实赛前冻结时间：${parsedTs.fullBj}${leadTxt ? ` (${leadTxt})` : ''}`}
+                                      className="px-1.5 py-0.2 rounded bg-emerald-500/20 border border-emerald-400/35 text-emerald-300 text-[10px] font-mono"
+                                    >
+                                      🔒 {parsedTs.shortBj}
+                                      {leadTxt ? ` · ${leadTxt}` : ''}
+                                    </span>
+                                  ) : (
+                                    <span
+                                      title="该场开赛前尚未开启实盘冻结，当前数值为赛后按当月前底盘 OVR 滚动回测生成"
+                                      className="px-1.5 py-0.2 rounded bg-slate-800 border border-slate-700 text-slate-400 text-[10px]"
+                                    >
+                                      ↺ 无赛前快照
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </>
+                          );
+                        })()}
                         <div className="flex items-center justify-between">
                           <span className="text-slate-400">胜平负主推:</span>
                           <strong className="text-white">

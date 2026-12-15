@@ -37,6 +37,7 @@ export type StandingsScope = 'total' | 'home' | 'away';
 export type PlayerBoardType = 'scorers' | 'assisters' | 'contributors' | 'discipline';
 export type ReviewSubTab = 'daily' | 'causes' | 'experience' | 'clubs';
 export type ReviewDiscrepancyFilter = 'all' | 'discrepancy_only' | 'miss_only' | DiscrepancyLevel;
+export type ReviewSnapshotScope = 'all' | 'frozen_only';
 export type TeamFormationsViewMode = 'cards' | 'table' | 'grouped';
 export type TeamFormationsSortBy = 'rank' | 'stability' | 'ovr' | 'winRate' | 'rotation';
 export type TeamFormationsBacklineFilter = 'all' | '4后卫体系' | '3中卫体系' | '5后卫体系';
@@ -81,6 +82,7 @@ export interface ReviewCenterPrefs {
   leagueFilter: 'all' | LeagueId;
   discrepancyFilter: ReviewDiscrepancyFilter;
   causeFilter: string; // 'all' or error cause code
+  snapshotScope?: ReviewSnapshotScope; // 'all' | 'frozen_only'
 }
 
 export interface TeamFormationsPrefs {
@@ -234,6 +236,7 @@ export const DEFAULT_PREFS: UserPreferencesState = {
     leagueFilter: 'all',
     discrepancyFilter: 'all',
     causeFilter: 'all',
+    snapshotScope: 'all',
   },
   updatedAt: 0,
 };
@@ -594,6 +597,7 @@ export function sanitizePrefs(raw: unknown): UserPreferencesState {
         typeof rawRev.causeFilter === 'string' && rawRev.causeFilter
           ? rawRev.causeFilter
           : 'all',
+      snapshotScope: rawRev.snapshotScope === 'frozen_only' ? 'frozen_only' : 'all',
     },
     updatedAt: typeof p.updatedAt === 'number' && Number.isFinite(p.updatedAt) ? p.updatedAt : 0,
   };

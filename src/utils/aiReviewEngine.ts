@@ -443,7 +443,10 @@ export function buildLiveMatchReviewRecord(
       topScore: pred.topScores[0]?.score || '1-1',
       baselinePickCode: pred.baselinePickCode || pickCode,
       baselinePickLabel: pred.baselinePickLabel || pickLabel,
-      predictedAt: pred.predictedAt,
+      predictedAt:
+        pred.predictedAt && Date.parse(pred.predictedAt) < Date.parse(match.kickoffUtc)
+          ? pred.predictedAt
+          : undefined,
     },
     comparison: {
       primaryHit: hitPrimary,
@@ -530,9 +533,12 @@ export function mergeLedgerWithLiveReviews(
             topErrorCauses[0]?.label || '临场波动'
           }】。`;
 
+    const dFrozen = dayRevs.filter((r) => r.snapshotSource !== 'walk_forward').length;
     rebuiltDaily.push({
       dateBj: d,
       totalMatches: dn,
+      frozenCount: dFrozen,
+      walkForwardCount: dn - dFrozen,
       hitCount: hits,
       missCount: dn - hits,
       errorRatePct: Number((((dn - hits) / dn) * 100).toFixed(1)),

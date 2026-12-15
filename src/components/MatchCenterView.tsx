@@ -473,8 +473,18 @@ export const MatchCenterView: React.FC<MatchCenterViewProps> = ({
                 onClick={onJumpToReview}
                 className="text-left hover:underline cursor-pointer text-emerald-300 font-bold"
               >
-                经验库已复盘 {hub.aiReviewSummary.totalReviewed} 场 · 错误率降至{' '}
-                {hub.aiReviewSummary.calibratedErrorRatePct}% →
+                {hub.aiReviewSummary.frozenReviewed && hub.aiReviewSummary.frozenReviewed > 0 ? (
+                  <>
+                    实盘赛前冻结 {hub.aiReviewSummary.frozenReviewed} 场 (命中{' '}
+                    {hub.aiReviewSummary.frozenHitRatePct}%) · 回测错误率{' '}
+                    {hub.aiReviewSummary.calibratedErrorRatePct}% →
+                  </>
+                ) : (
+                  <>
+                    经验库已复盘 {hub.aiReviewSummary.totalReviewed} 场 · 错误率降至{' '}
+                    {hub.aiReviewSummary.calibratedErrorRatePct}% →
+                  </>
+                )}
               </button>
             ) : (
               <span>

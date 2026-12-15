@@ -592,6 +592,11 @@ export interface SmartParlay {
 
 export interface AiReviewSummaryMeta {
   totalReviewed: number;
+  frozenReviewed?: number;
+  frozenErrorRatePct?: number;
+  frozenHitRatePct?: number;
+  backtestReviewed?: number;
+  backtestErrorRatePct?: number;
   baselineErrorRatePct: number;
   calibratedErrorRatePct: number;
   errorRateReductionPct: number;
@@ -740,6 +745,8 @@ export interface MatchReviewRecord {
 export interface DailyReviewSummary {
   dateBj: string;
   totalMatches: number;
+  frozenCount?: number;
+  walkForwardCount?: number;
   hitCount: number;
   missCount: number;
   errorRatePct: number;
@@ -847,12 +854,32 @@ export interface PrematchSnapshotEntry {
   [key: string]: unknown;
 }
 
+export interface AiFrozenLiveValidation {
+  totalMatches: number;
+  hitCount: number;
+  missCount: number;
+  hitRatePct: number;
+  errorRatePct: number;
+  singlePickCount: number;
+  singlePrecisionPct: number;
+  brierScore: number;
+  ouAccuracyPct: number;
+  bankerCount: number;
+  bankerErrorPct: number;
+  exactScoreTop6CoveragePct: number;
+  firstDateBj: string | null;
+  lastDateBj: string | null;
+}
+
 export interface AiReviewLedgerDataset {
   generatedAt: string;
   totalReviewed: number;
+  frozenPrematchCount?: number;
+  walkForwardCount?: number;
   matchdaysReviewed: number;
   upcomingCalibratedCount: number;
   upcomingModifiedPicksCount: number;
+  frozenLiveValidation?: AiFrozenLiveValidation;
   walkForwardValidation: AiWalkForwardValidation;
   errorTaxonomy: AiErrorTaxonomyItem[];
   experienceStore: {

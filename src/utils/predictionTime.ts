@@ -53,7 +53,7 @@ export function formatTimestampBj(raw: string | null | undefined): {
   };
 }
 
-function formatLeadBeforeKickoff(epochMs: number, kickoffMs: number): string {
+export function formatLeadBeforeKickoff(epochMs: number, kickoffMs: number): string {
   if (!Number.isFinite(kickoffMs) || epochMs >= kickoffMs) return '';
   const diffMin = Math.max(1, Math.round((kickoffMs - epochMs) / 60_000));
   if (diffMin < 60) return `赛前 ${diffMin} 分钟`;

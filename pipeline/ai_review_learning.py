@@ -673,6 +673,7 @@ def evaluate_completed_match_vs_ai(
     home_mem_before: dict[str, Any],
     away_mem_before: dict[str, Any],
     snapshot_source: str = "walk_forward",
+    prematch_intel: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
     Compares AI pre-match analysis (`evaluated_pred`) against actual match reality across all 6 dimensions,
@@ -944,21 +945,25 @@ def evaluate_completed_match_vs_ai(
             )
 
         # 9. Squad injuries, suspensions, or locker-room turmoil
-        fav_club = home_club if fav_side == "home" else away_club
-        f_wi = fav_club.get("weeklyIntel") or {}
-        miss_cnt = int(f_wi.get("injuredCount", 0)) + int(f_wi.get("suspendedCount", 0))
-        conf_sev = str(f_wi.get("conflictSeverity") or "none")
-        if miss_cnt >= 4 or conf_sev in ("tension", "conflict"):
-            intel_bits: list[str] = []
-            if miss_cnt >= 4:
-                intel_bits.append(f"队内伤停达 {miss_cnt} 人削弱轮换深度")
-            if conf_sev in ("tension", "conflict"):
-                intel_bits.append(f"存在更衣室/帅位风波({f_wi.get('harmonyLabel', '内耗预警')})")
-            add_cause(
-                "injury_conflict_impact",
-                f"{fav_name}{'且'.join(intel_bits)}，非满血状态下实战战力打折。",
-                0.73,
-            )
+        # STRICT ZERO-LEAKAGE: only use pre-kickoff frozen `prematchIntel`, NEVER current-week `weeklyIntel` on old matches!
+        if isinstance(prematch_intel, dict):
+            if fav_side == "home":
+                miss_cnt = int(prematch_intel.get("homeInjured", 0)) + int(prematch_intel.get("homeSuspended", 0))
+                conf_sev = str(prematch_intel.get("homeConflict") or "none")
+            else:
+                miss_cnt = int(prematch_intel.get("awayInjured", 0)) + int(prematch_intel.get("awaySuspended", 0))
+                conf_sev = str(prematch_intel.get("awayConflict") or "none")
+            if miss_cnt >= 4 or conf_sev in ("tension", "conflict"):
+                intel_bits: list[str] = []
+                if miss_cnt >= 4:
+                    intel_bits.append(f"赛前冻结伤停达 {miss_cnt} 人削弱轮换深度")
+                if conf_sev in ("tension", "conflict"):
+                    intel_bits.append("赛前存在更衣室/帅位风波预警")
+                add_cause(
+                    "injury_conflict_impact",
+                    f"{fav_name}{'且'.join(intel_bits)}，非满血状态下实战战力打折。",
+                    0.73,
+                )
 
     # 10. Value trap / market divergence check (applies even if 1X2 hedged hit or miss)
     if val_verdict == "value_trap":
@@ -1108,6 +1113,7 @@ def run_closed_loop_review_and_calibration(
     cards_by_club: dict[str, list[dict[str, Any]]],
     leagues_meta: list[dict[str, Any]],
     output_dir: Path,
+    historical_club_maps: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """
     Executes the full closed-loop AI evaluation & calibration pipeline:
@@ -1173,7 +1179,7 @@ def run_closed_loop_review_and_calibration(
     all_reviews: list[dict[str, Any]] = []
     daily_summaries: list[dict[str, Any]] = []
 
-    # Walk-forward validation accumulators
+    # Walk-forward validation accumulators (overall evaluated predictions)
     wf = {
         "total": 0,
         "base_err": 0,
@@ -1194,6 +1200,37 @@ def run_closed_loop_review_and_calibration(
         "fixed_errors_count": 0,
     }
 
+    # Dedicated strictly-pre-kickoff LIVE FROZEN validation accumulators (zero backtest mixing!)
+    fl = {
+        "total": 0,
+        "hits": 0,
+        "misses": 0,
+        "single_n": 0,
+        "single_hit": 0,
+        "brier": 0.0,
+        "ou_hit": 0,
+        "banker_n": 0,
+        "banker_err": 0,
+        "exact_top6_hit": 0,
+        "first_date": None,
+        "last_date": None,
+    }
+    bt_total = 0
+    bt_err = 0
+
+    hist_month_keys = sorted(
+        k for k in (historical_club_maps or {}).keys() if k != "__base__"
+    )
+
+    def get_prematch_club(cid: str, match_month: str, fallback_name: str) -> dict[str, Any]:
+        if historical_club_maps:
+            prior = [mk for mk in hist_month_keys if mk < match_month]
+            mkey = prior[-1] if prior else "__base__"
+            cmap = historical_club_maps.get(mkey) or historical_club_maps.get("__base__") or {}
+            if cid in cmap:
+                return cmap[cid]
+        return club_map.get(cid) or {"id": cid, "nameZh": fallback_name, "avgSquadOvr": 78}
+
     rolling_buckets: list[dict[str, Any]] = []
     bucket_buf: list[tuple[str, bool, bool]] = []
 
@@ -1207,18 +1244,20 @@ def run_closed_loop_review_and_calibration(
             lid = m["leagueId"]
             h_cid = m["homeClubId"]
             a_cid = m["awayClubId"]
-            h_club = club_map.get(h_cid) or {"id": h_cid, "nameZh": m["homeNameZh"], "avgSquadOvr": 78}
-            a_club = club_map.get(a_cid) or {"id": a_cid, "nameZh": m["awayNameZh"], "avgSquadOvr": 78}
+            h_club = get_prematch_club(h_cid, m["month"], m["homeNameZh"])
+            a_club = get_prematch_club(a_cid, m["month"], m["awayNameZh"])
 
             baseline_pred = dict(m["prediction"])
             snap = saved_snapshots.get(mid)
 
             # Restore frozen pre-match sportsbook odds if ESPN stripped them after match completion!
             if snap and isinstance(snap.get("odds"), dict):
-                if m["odds"].get("source") != "espn_sportsbook" and snap["odds"].get("source") == "espn_sportsbook":
-                    m["odds"] = snap["odds"]
+                snap_ts_check = (snap.get("prediction") or {}).get("predictedAt") or snap.get("capturedAt")
+                if is_strictly_pre_kickoff(snap_ts_check, m.get("kickoffUtc")):
+                    if m["odds"].get("source") != "espn_sportsbook" and snap["odds"].get("source") == "espn_sportsbook":
+                        m["odds"] = snap["odds"]
 
-            # Compute walk-forward experience-calibrated pre-match prediction using ONLY prior matchdays
+            # Compute walk-forward experience-calibrated pre-match prediction using ONLY prior matchdays & prior month OVR
             cal_pred = calibrate_prediction_with_experience(
                 match=m,
                 baseline_pred=baseline_pred,
@@ -1238,6 +1277,7 @@ def run_closed_loop_review_and_calibration(
                 (snap_pred.get("predictedAt") if isinstance(snap_pred, dict) else None)
                 or (snap.get("capturedAt") if isinstance(snap, dict) else None)
             )
+            snap_prematch_intel: dict[str, Any] | None = None
             if isinstance(snap_pred, dict) and is_strictly_pre_kickoff(snap_ts, m.get("kickoffUtc")):
                 eval_pred = dict(snap_pred)
                 eval_pred["predictedAt"] = snap_ts
@@ -1245,6 +1285,8 @@ def run_closed_loop_review_and_calibration(
                     "official_lineup" if eval_pred.get("lineupAdjusted") else "frozen_prematch"
                 )
                 snap_src = "frozen_prematch"
+                if isinstance(snap.get("prematchIntel"), dict):
+                    snap_prematch_intel = snap["prematchIntel"]
             else:
                 eval_pred = dict(cal_pred)
                 # Walk-forward historical replay has NO authentic pre-kickoff timestamp;
@@ -1266,45 +1308,47 @@ def run_closed_loop_review_and_calibration(
                 home_mem_before=club_mem[h_cid],
                 away_mem_before=club_mem[a_cid],
                 snapshot_source=snap_src,
+                prematch_intel=snap_prematch_intel,
             )
             all_reviews.append(review)
             day_reviews.append(review)
 
-            # Walk-forward accounting (comparing raw static baseline vs experience-calibrated model)
+            # Honest accounting: score `eval_pred` (real frozen prediction when available, leak-free walk_forward otherwise)
             rc = review["actual"]["resultCode"]
             hs = review["actual"]["homeScore"]
             as_ = review["actual"]["awayScore"]
             wf["total"] += 1
 
             b_hit = is_pick_hit(baseline_pred["pickCode"], rc)
-            c_hit = is_pick_hit(cal_pred["pickCode"], rc)
+            e_hit = is_pick_hit(eval_pred["pickCode"], rc)
             if not b_hit:
                 wf["base_err"] += 1
                 league_mem[lid]["base_err"] += 1
-            if not c_hit:
+            if not e_hit:
                 wf["cal_err"] += 1
                 league_mem[lid]["cal_err"] += 1
-            if (not b_hit) and c_hit:
+            if (not b_hit) and e_hit:
                 wf["fixed_errors_count"] += 1
 
             if "/" not in baseline_pred["pickCode"]:
                 wf["base_single_n"] += 1
                 if b_hit:
                     wf["base_single_hit"] += 1
-            if "/" not in cal_pred["pickCode"]:
+            if "/" not in eval_pred["pickCode"]:
                 wf["cal_single_n"] += 1
-                if c_hit:
+                if e_hit:
                     wf["cal_single_hit"] += 1
 
             wf["base_brier"] += compute_brier_3way(baseline_pred, rc)
-            wf["cal_brier"] += compute_brier_3way(cal_pred, rc)
+            e_brier = compute_brier_3way(eval_pred, rc)
+            wf["cal_brier"] += e_brier
 
             b_ou = (float(baseline_pred["over25Prob"]) >= 50.0) == (hs + as_ >= 3)
-            c_ou = (float(cal_pred["over25Prob"]) >= 50.0) == (hs + as_ >= 3)
+            e_ou = (float(eval_pred["over25Prob"]) >= 50.0) == (hs + as_ >= 3)
             if b_ou:
                 wf["base_ou_hit"] += 1
                 league_mem[lid]["base_ou_hit"] += 1
-            if c_ou:
+            if e_ou:
                 wf["cal_ou_hit"] += 1
                 league_mem[lid]["cal_ou_hit"] += 1
 
@@ -1312,15 +1356,42 @@ def run_closed_loop_review_and_calibration(
                 wf["base_banker_n"] += 1
                 if not b_hit:
                     wf["base_banker_err"] += 1
-            if cal_pred.get("isBanker"):
+            if eval_pred.get("isBanker"):
                 wf["cal_banker_n"] += 1
-                if not c_hit:
+                if not e_hit:
                     wf["cal_banker_err"] += 1
 
             if review["comparison"]["exactScoreRank"] is not None:
                 wf["exact_top6_hit"] += 1
 
-            bucket_buf.append((date_bj, not b_hit, not c_hit))
+            if snap_src == "frozen_prematch":
+                fl["total"] += 1
+                if e_hit:
+                    fl["hits"] += 1
+                else:
+                    fl["misses"] += 1
+                if "/" not in eval_pred["pickCode"]:
+                    fl["single_n"] += 1
+                    if e_hit:
+                        fl["single_hit"] += 1
+                fl["brier"] += e_brier
+                if e_ou:
+                    fl["ou_hit"] += 1
+                if eval_pred.get("isBanker"):
+                    fl["banker_n"] += 1
+                    if not e_hit:
+                        fl["banker_err"] += 1
+                if review["comparison"]["exactScoreRank"] is not None:
+                    fl["exact_top6_hit"] += 1
+                if fl["first_date"] is None:
+                    fl["first_date"] = date_bj
+                fl["last_date"] = date_bj
+            else:
+                bt_total += 1
+                if not e_hit:
+                    bt_err += 1
+
+            bucket_buf.append((date_bj, not b_hit, not e_hit))
             if len(bucket_buf) >= 65:
                 bn = len(bucket_buf)
                 b_e = sum(1 for _, be, _ in bucket_buf if be)
@@ -1379,10 +1450,15 @@ def run_closed_loop_review_and_calibration(
                 f"出现 {dn - d_hits} 场方向出入，首要偏差原因：【{main_reason}】{fix_note}。"
             )
 
+        d_frozen = sum(1 for r in day_reviews if r["snapshotSource"] == "frozen_prematch")
+        d_wf = dn - d_frozen
+
         daily_summaries.append(
             {
                 "dateBj": date_bj,
                 "totalMatches": dn,
+                "frozenCount": d_frozen,
+                "walkForwardCount": d_wf,
                 "hitCount": d_hits,
                 "missCount": dn - d_hits,
                 "errorRatePct": round((dn - d_hits) / max(1, dn) * 100.0, 1),
@@ -1484,9 +1560,9 @@ def run_closed_loop_review_and_calibration(
     upcoming_calibrated_count = 0
     upcoming_modified_picks = 0
 
-    # Keep ONLY authentic strictly-pre-kickoff snapshots for recent completed matches (last 250)
-    post_by_id = {m["id"]: m for m in post_matches[-250:]}
-    for mid, pm in post_by_id.items():
+    # Permanently retain ALL authentic strictly-pre-kickoff snapshots for completed matches (never evict!)
+    for pm in post_matches:
+        mid = pm["id"]
         snap_item = saved_snapshots.get(mid)
         if not isinstance(snap_item, dict):
             continue
@@ -1797,12 +1873,37 @@ def run_closed_loop_review_and_calibration(
     )
     daily_sorted = sorted(daily_summaries, key=lambda d: d["dateBj"], reverse=True)
 
+    fl_n = max(1, fl["total"])
+    fl_err_rate = round(fl["misses"] / fl_n * 100.0, 2) if fl["total"] > 0 else 0.0
+    fl_hit_rate = round(fl["hits"] / fl_n * 100.0, 2) if fl["total"] > 0 else 0.0
+    bt_err_rate = round(bt_err / max(1, bt_total) * 100.0, 2) if bt_total > 0 else 0.0
+
+    frozen_live_validation = {
+        "totalMatches": fl["total"],
+        "hitCount": fl["hits"],
+        "missCount": fl["misses"],
+        "hitRatePct": fl_hit_rate,
+        "errorRatePct": fl_err_rate,
+        "singlePickCount": fl["single_n"],
+        "singlePrecisionPct": round(fl["single_hit"] / max(1, fl["single_n"]) * 100.0, 2) if fl["single_n"] > 0 else 0.0,
+        "brierScore": round(fl["brier"] / fl_n, 4) if fl["total"] > 0 else 0.0,
+        "ouAccuracyPct": round(fl["ou_hit"] / fl_n * 100.0, 2) if fl["total"] > 0 else 0.0,
+        "bankerCount": fl["banker_n"],
+        "bankerErrorPct": round(fl["banker_err"] / max(1, fl["banker_n"]) * 100.0, 2) if fl["banker_n"] > 0 else 0.0,
+        "exactScoreTop6CoveragePct": round(fl["exact_top6_hit"] / fl_n * 100.0, 1) if fl["total"] > 0 else 0.0,
+        "firstDateBj": fl["first_date"],
+        "lastDateBj": fl["last_date"],
+    }
+
     ledger_payload = {
         "generatedAt": now_iso,
         "totalReviewed": wf["total"],
+        "frozenPrematchCount": fl["total"],
+        "walkForwardCount": bt_total,
         "matchdaysReviewed": len(daily_sorted),
         "upcomingCalibratedCount": upcoming_calibrated_count,
         "upcomingModifiedPicksCount": upcoming_modified_picks,
+        "frozenLiveValidation": frozen_live_validation,
         "walkForwardValidation": {
             "totalMatches": wf["total"],
             "baselineErrorRatePct": base_err_rate,
@@ -1841,13 +1942,18 @@ def run_closed_loop_review_and_calibration(
     size_kb = ledger_file.stat().st_size / 1024.0
     print(
         f"[AIReview] Wrote {ledger_file} ({size_kb:.1f} KB) | "
-        f"Reviewed: {wf['total']} matches ({len(daily_sorted)} days) | "
-        f"Error Rate: {base_err_rate:.2f}% -> {cal_err_rate:.2f}% (-{base_err_rate - cal_err_rate:.2f}%) | "
+        f"Reviewed: {wf['total']} (Real Frozen: {fl['total']} @ {fl_err_rate:.1f}% err | Backtest: {bt_total} @ {bt_err_rate:.1f}% err) | "
+        f"Overall Error Rate: {base_err_rate:.2f}% -> {cal_err_rate:.2f}% (-{base_err_rate - cal_err_rate:.2f}%) | "
         f"Upcoming calibrated: {upcoming_calibrated_count} (corrected: {upcoming_modified_picks})"
     )
 
     return {
         "totalReviewed": wf["total"],
+        "frozenReviewed": fl["total"],
+        "frozenErrorRatePct": fl_err_rate,
+        "frozenHitRatePct": fl_hit_rate,
+        "backtestReviewed": bt_total,
+        "backtestErrorRatePct": bt_err_rate,
         "baselineErrorRatePct": base_err_rate,
         "calibratedErrorRatePct": cal_err_rate,
         "errorRateReductionPct": round(base_err_rate - cal_err_rate, 2),
