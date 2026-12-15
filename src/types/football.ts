@@ -294,6 +294,13 @@ export interface ExactScoreProb {
   away: number;
 }
 
+export type PredictionStage =
+  | 'pipeline'
+  | 'official_lineup'
+  | 'frozen_prematch'
+  | 'walk_forward'
+  | 'live_recalibrated';
+
 export interface MatchPrediction {
   homeXg: number;
   awayXg: number;
@@ -317,6 +324,8 @@ export interface MatchPrediction {
   riskTags?: string[];
   marketWeightUsed?: number;
   lineupAdjusted?: boolean;
+  predictedAt?: string;                     // ISO-8601 UTC timestamp of the last AI win-rate inference
+  predictionStage?: PredictionStage;
 }
 
 export interface MatchSettlement {
@@ -704,6 +713,7 @@ export interface MatchReviewRecord {
     topScore: string;
     baselinePickCode?: string;
     baselinePickLabel?: string;
+    predictedAt?: string;
   };
   comparison: {
     primaryHit: boolean;
@@ -830,6 +840,13 @@ export interface AiWalkForwardValidation {
   }[];
 }
 
+export interface PrematchSnapshotEntry {
+  capturedAt?: string;
+  dateBj?: string;
+  prediction?: MatchPrediction;
+  [key: string]: unknown;
+}
+
 export interface AiReviewLedgerDataset {
   generatedAt: string;
   totalReviewed: number;
@@ -845,7 +862,7 @@ export interface AiReviewLedgerDataset {
   };
   dailySummaries: DailyReviewSummary[];
   reviews: MatchReviewRecord[];
-  prematchSnapshots?: Record<string, unknown>;
+  prematchSnapshots?: Record<string, PrematchSnapshotEntry>;
 }
 
 export interface UserMatchReviewNote {
@@ -967,6 +984,9 @@ export interface OfficialMatchLineupSnapshot {
   phase: OfficialLineupPhase;
   minutesToKickoff: number;
   fetchedAt: string;
+  fetchedAtIso?: string;
+  /** ISO-8601 UTC timestamp when pre-match official XI last recalibrated AI win-rate */
+  recalibratedAtIso?: string | null;
   /** True once the T-15m final pre-kickoff pull has executed and locked the starting XI */
   finalPreKickoffLocked: boolean;
   finalLockedAt: string | null;
@@ -986,6 +1006,8 @@ export interface MatchLineupBadgeInfo {
   homeOvrDelta: number;
   awayOvrDelta: number;
   fetchedAt: string;
+  fetchedAtIso?: string;
+  recalibratedAtIso?: string;
 }
 
 /* ============================================================================

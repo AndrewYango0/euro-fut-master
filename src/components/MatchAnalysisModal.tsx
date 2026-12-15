@@ -27,6 +27,7 @@ import {
   FutCard,
   LeagueHubData,
   MatchItem,
+  MatchLineupBadgeInfo,
   MatchReviewRecord,
   OfficialMatchLineupSnapshot,
   OfficialPlayerMatchMeta,
@@ -35,11 +36,13 @@ import {
 } from '../types/football';
 import { buildBestLineupForClub } from '../utils/lineupBuilder';
 import {
+  buildLineupBadgeFromSnapshot,
   FINAL_LINEUP_CUTOFF_MINUTES,
   getNextPreKickoffScheduleDelayMs,
   loadOfficialMatchLineupSnapshot,
   PRE_KICKOFF_PROBE_MINUTES,
 } from '../utils/officialLineupService';
+import { ResolvedPredictionTimeInfo } from '../utils/predictionTime';
 
 interface MatchAnalysisModalProps {
   match: MatchItem | null;
@@ -63,6 +66,8 @@ interface MatchAnalysisModalProps {
   onSaveReviewNote?: (note: UserMatchReviewNote) => void;
   onAddCustomRule?: (rule: CustomExperienceRule) => void;
   onJumpToReviewCenter?: (dateBj?: string) => void;
+  lastPredictionTimeInfo?: ResolvedPredictionTimeInfo | null;
+  onLineupBadgeUpdate?: (badge: MatchLineupBadgeInfo) => void;
 }
 
 type ModalTab = 'lineup' | 'h2h' | 'odds' | 'events' | 'review';
@@ -108,6 +113,8 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
   onSaveReviewNote,
   onAddCustomRule,
   onJumpToReviewCenter,
+  lastPredictionTimeInfo,
+  onLineupBadgeUpdate,
 }) => {
   const [activeTab, setActiveTab] = useState<ModalTab>('lineup');
   const [sameVenueOnly, setSameVenueOnly] = useState<boolean>(false);
@@ -179,6 +186,8 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
       });
       if (!cancelled) {
         setOfficialSnapshot(snap);
+        const badge = buildLineupBadgeFromSnapshot(snap);
+        if (badge) onLineupBadgeUpdate?.(badge);
         setLineupLoading(false);
         scheduleNextMilestone(snap);
       }
@@ -202,6 +211,8 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
       forceProbe: true,
     });
     setOfficialSnapshot(snap);
+    const badge = buildLineupBadgeFromSnapshot(snap);
+    if (badge) onLineupBadgeUpdate?.(badge);
     setLineupLoading(false);
   };
 
@@ -657,6 +668,14 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
                         {match.prediction.pickLabel}】
                       </span>
                     )}
+                  {lastPredictionTimeInfo && lastPredictionTimeInfo.shortBj !== '--' && (
+                    <span
+                      title={lastPredictionTimeInfo.tooltip}
+                      className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-950/90 border border-slate-700/80 text-slate-300 text-[10px] font-mono"
+                    >
+                      最后推演 {lastPredictionTimeInfo.shortBj} · {lastPredictionTimeInfo.stageTag}
+                    </span>
+                  )}
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">

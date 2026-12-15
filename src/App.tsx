@@ -63,8 +63,10 @@ import {
 import { fetchLiveEspnUpdatesForDates } from './utils/liveScoreService';
 import {
   getNextPreKickoffScheduleDelayMs,
+  getPersistedLineupBadges,
   prefetchImminentMatchLineupBadges,
 } from './utils/officialLineupService';
+import { resolveLastAiPredictionTime } from './utils/predictionTime';
 import { ActiveTab, useUserPreferences } from './utils/userPreferences';
 
 export const App: React.FC = () => {
@@ -78,7 +80,7 @@ export const App: React.FC = () => {
     () => new Map()
   );
   const [lineupBadges, setLineupBadges] = useState<Map<string, MatchLineupBadgeInfo>>(
-    () => new Map()
+    () => getPersistedLineupBadges()
   );
   const [scoreChangedIds, setScoreChangedIds] = useState<Set<string>>(() => new Set());
   const [liveStatus, setLiveStatus] = useState<{
@@ -457,6 +459,38 @@ export const App: React.FC = () => {
     return map;
   }, [mergedReviewLedger]);
 
+  const prematchSnapshotTimes = useMemo(() => {
+    const map = new Map<string, string>();
+    const snaps = mergedReviewLedger?.prematchSnapshots;
+    if (snaps) {
+      for (const [mid, entry] of Object.entries(snaps)) {
+        const ts = entry?.prediction?.predictedAt || entry?.capturedAt;
+        if (typeof ts === 'string' && ts) {
+          map.set(mid, ts);
+        }
+      }
+    }
+    return map;
+  }, [mergedReviewLedger]);
+
+  const handleLineupBadgeUpdate = useCallback((badge: MatchLineupBadgeInfo) => {
+    setLineupBadges((prev) => {
+      const existing = prev.get(badge.matchId);
+      if (
+        existing &&
+        existing.confirmed === badge.confirmed &&
+        existing.finalLocked === badge.finalLocked &&
+        existing.recalibratedAtIso === badge.recalibratedAtIso &&
+        existing.fetchedAt === badge.fetchedAt
+      ) {
+        return prev;
+      }
+      const next = new Map(prev);
+      next.set(badge.matchId, badge);
+      return next;
+    });
+  }, []);
+
   const clubExpById = useMemo(() => {
     const map = new Map(
       (mergedReviewLedger?.experienceStore.clubProfiles || []).map((c) => [c.clubId, c])
@@ -827,6 +861,8 @@ export const App: React.FC = () => {
                 simSelections={simSelections}
                 scoreChangedIds={scoreChangedIds}
                 lineupBadges={lineupBadges}
+                prematchSnapshotTimes={prematchSnapshotTimes}
+                reviewByMatchId={reviewByMatchId}
                 matchCenterPrefs={prefs.matchCenter}
                 onUpdatePrefs={updateMatchCenterPrefs}
                 liveStatus={{
@@ -1075,6 +1111,18 @@ export const App: React.FC = () => {
             }
             setActiveTab('review');
           }}
+          lastPredictionTimeInfo={
+            activeMatch
+              ? resolveLastAiPredictionTime({
+                  match: activeMatch,
+                  hubGeneratedAt: mergedHub?.generatedAt,
+                  snapshotCapturedAt: prematchSnapshotTimes.get(activeMatch.id),
+                  reviewRecord: activeMatchReview,
+                  xiBadge: lineupBadges.get(activeMatch.id),
+                })
+              : null
+          }
+          onLineupBadgeUpdate={handleLineupBadgeUpdate}
         />
       )}
 

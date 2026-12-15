@@ -1053,6 +1053,7 @@ def evaluate_completed_match_vs_ai(
             "topScore": top_scores[0]["score"] if top_scores else "1-1",
             "baselinePickCode": baseline_pred["pickCode"],
             "baselinePickLabel": baseline_pred["pickLabel"],
+            "predictedAt": evaluated_pred.get("predictedAt"),
         },
         "comparison": {
             "primaryHit": hit_primary,
@@ -1095,6 +1096,7 @@ def run_closed_loop_review_and_calibration(
        upcoming (`pre` / `in`) matches and freezes their pre-match snapshots.
     4. Writes `public/data/ai_review_ledger.json` and returns summary metadata.
     """
+    now_iso = datetime.now(timezone.utc).isoformat()
     existing_ledger = load_existing_review_ledger(output_dir)
     saved_snapshots: dict[str, Any] = dict(existing_ledger.get("prematchSnapshots") or {})
 
@@ -1207,10 +1209,16 @@ def run_closed_loop_review_and_calibration(
             )
 
             if snap and isinstance(snap.get("prediction"), dict):
-                eval_pred = snap["prediction"]
+                eval_pred = dict(snap["prediction"])
+                eval_pred["predictedAt"] = eval_pred.get("predictedAt") or snap.get("capturedAt") or now_iso
+                eval_pred["predictionStage"] = eval_pred.get("predictionStage") or (
+                    "official_lineup" if eval_pred.get("lineupAdjusted") else "frozen_prematch"
+                )
                 snap_src = "frozen_prematch"
             else:
-                eval_pred = cal_pred
+                eval_pred = dict(cal_pred)
+                eval_pred["predictedAt"] = now_iso
+                eval_pred["predictionStage"] = "walk_forward"
                 snap_src = "walk_forward"
 
             # Attach the authentic pre-match evaluated prediction onto the match item
@@ -1440,7 +1448,6 @@ def run_closed_loop_review_and_calibration(
         )
 
     # Now inject ALL accumulated experience + live weeklyIntel + sportsbook calibration into upcoming/in matches!
-    now_iso = datetime.now(timezone.utc).isoformat()
     active_snapshots: dict[str, Any] = {}
     upcoming_calibrated_count = 0
     upcoming_modified_picks = 0
@@ -1473,13 +1480,20 @@ def run_closed_loop_review_and_calibration(
             away_players=cards_by_club.get(a_cid, []),
             use_live_context=True,
         )
-        m["prediction"] = cal_pred
-        upcoming_calibrated_count += 1
-        if cal_pred["pickCode"] != baseline_pred["pickCode"]:
-            upcoming_modified_picks += 1
+        cal_pred["predictedAt"] = now_iso
+        cal_pred["predictionStage"] = "official_lineup" if cal_pred.get("lineupAdjusted") else "pipeline"
 
-        # Freeze pre-match snapshot for future post-match verification (only overwrite while status == 'pre')
-        if m["status"] == "pre" or mid not in saved_snapshots:
+        existing_snap = saved_snapshots.get(mid)
+        existing_snap_pred = existing_snap.get("prediction") if isinstance(existing_snap, dict) else None
+        should_refresh_snapshot = (
+            m["status"] == "pre"
+            or not isinstance(existing_snap_pred, dict)
+            or (bool(cal_pred.get("lineupAdjusted")) and not bool(existing_snap_pred.get("lineupAdjusted")))
+        )
+
+        # Freeze pre-match snapshot for future post-match verification (only overwrite while status == 'pre' or first official XI)
+        if should_refresh_snapshot:
+            m["prediction"] = cal_pred
             h_wi = h_club.get("weeklyIntel") or {}
             a_wi = a_club.get("weeklyIntel") or {}
             active_snapshots[mid] = {
@@ -1498,7 +1512,17 @@ def run_closed_loop_review_and_calibration(
                 },
             }
         else:
-            active_snapshots[mid] = saved_snapshots[mid]
+            frozen_pred = dict(existing_snap_pred)
+            frozen_pred["predictedAt"] = frozen_pred.get("predictedAt") or existing_snap.get("capturedAt") or now_iso
+            frozen_pred["predictionStage"] = frozen_pred.get("predictionStage") or (
+                "official_lineup" if frozen_pred.get("lineupAdjusted") else "frozen_prematch"
+            )
+            m["prediction"] = frozen_pred
+            active_snapshots[mid] = existing_snap
+
+        upcoming_calibrated_count += 1
+        if m["prediction"]["pickCode"] != baseline_pred["pickCode"]:
+            upcoming_modified_picks += 1
 
     # Aggregate Global Error Cause Breakdown across all miss / discrepancy matches
     cause_totals: Counter[str] = Counter()

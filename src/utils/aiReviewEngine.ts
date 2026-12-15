@@ -443,6 +443,7 @@ export function buildLiveMatchReviewRecord(
       topScore: pred.topScores[0]?.score || '1-1',
       baselinePickCode: pred.baselinePickCode || pickCode,
       baselinePickLabel: pred.baselinePickLabel || pickLabel,
+      predictedAt: pred.predictedAt,
     },
     comparison: {
       primaryHit: hitPrimary,

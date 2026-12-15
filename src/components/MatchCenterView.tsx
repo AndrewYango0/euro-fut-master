@@ -26,9 +26,11 @@ import {
   MatchHubDataset,
   MatchItem,
   MatchLineupBadgeInfo,
+  MatchReviewRecord,
   SimMatchSelection,
   SimOutcomeCode,
 } from '../types/football';
+import { resolveLastAiPredictionTime } from '../utils/predictionTime';
 import {
   MatchCenterPrefs,
   MatchCenterStatusScope,
@@ -44,6 +46,8 @@ interface MatchCenterViewProps {
   simSelections: Record<string, SimMatchSelection>;
   scoreChangedIds: Set<string>;
   lineupBadges?: Map<string, MatchLineupBadgeInfo>;
+  prematchSnapshotTimes?: Map<string, string>;
+  reviewByMatchId?: Map<string, MatchReviewRecord>;
   matchCenterPrefs: MatchCenterPrefs;
   onUpdatePrefs: (patch: Partial<MatchCenterPrefs>) => void;
   liveStatus: {
@@ -90,6 +94,8 @@ export const MatchCenterView: React.FC<MatchCenterViewProps> = ({
   simSelections,
   scoreChangedIds,
   lineupBadges,
+  prematchSnapshotTimes,
+  reviewByMatchId,
   matchCenterPrefs,
   onUpdatePrefs,
   liveStatus,
@@ -772,7 +778,7 @@ export const MatchCenterView: React.FC<MatchCenterViewProps> = ({
           {/* Match Table Grouped by Date */}
           <div className="rounded-2xl bg-slate-900/85 border border-slate-800/90 overflow-hidden shadow-xl">
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse min-w-[920px]">
+              <table className="w-full text-left border-collapse min-w-[1020px]">
                 <thead>
                   <tr className="bg-slate-950/90 border-b border-slate-800 text-[11px] font-bold text-slate-400">
                     <th className="py-2.5 px-2.5 w-20">场次</th>
@@ -790,6 +796,13 @@ export const MatchCenterView: React.FC<MatchCenterViewProps> = ({
                         : '大小球 (大/盘/小)'}
                     </th>
                     <th className="py-2.5 px-2 w-32 text-center">AI 胜率推演</th>
+                    <th
+                      className="py-2.5 px-2 w-24 text-center leading-tight whitespace-nowrap"
+                      title="最后一次 AI 胜率推演时间（北京时间）"
+                    >
+                      <div>AI推演时间</div>
+                      <div className="text-[9px] font-medium text-slate-500">最后一次</div>
+                    </th>
                     <th className="py-2.5 px-2 w-28 text-center">模拟选号 (3/1/0)</th>
                     <th className="py-2.5 px-2.5 w-20 text-center">分析/置顶</th>
                   </tr>
@@ -798,7 +811,7 @@ export const MatchCenterView: React.FC<MatchCenterViewProps> = ({
                 <tbody>
                   {groupedSections.length === 0 ? (
                     <tr>
-                      <td colSpan={11} className="py-16 text-center text-sm text-slate-400">
+                      <td colSpan={12} className="py-16 text-center text-sm text-slate-400">
                         当前筛选条件下暂无比赛，可切换日期范围或点击「全部已收录日期」查看完整赛程。
                       </td>
                     </tr>
@@ -814,7 +827,7 @@ export const MatchCenterView: React.FC<MatchCenterViewProps> = ({
                           }
                         >
                           <td
-                            colSpan={11}
+                            colSpan={12}
                             className={`py-1.5 px-3 text-xs font-extrabold ${
                               sec.isPinned ? 'text-amber-300' : 'text-slate-300'
                             }`}
@@ -833,6 +846,13 @@ export const MatchCenterView: React.FC<MatchCenterViewProps> = ({
                           const selectedCodes = simSel?.outcomes || [];
                           const settledCode = m.settlement?.resultCode;
                           const xiBadge = lineupBadges?.get(m.id);
+                          const predTimeInfo = resolveLastAiPredictionTime({
+                            match: m,
+                            hubGeneratedAt: hub.generatedAt,
+                            snapshotCapturedAt: prematchSnapshotTimes?.get(m.id),
+                            reviewRecord: reviewByMatchId?.get(m.id),
+                            xiBadge,
+                          });
 
                           return (
                             <tr
@@ -1185,6 +1205,42 @@ export const MatchCenterView: React.FC<MatchCenterViewProps> = ({
                                     className="bg-sky-400"
                                     title={`客胜 ${m.prediction.awayWinProb}%`}
                                   />
+                                </div>
+                              </td>
+
+                              {/* Last AI Win-Probability Inference Time */}
+                              <td
+                                onClick={() => onSelectMatch(m)}
+                                title={predTimeInfo.tooltip}
+                                className="py-2.5 px-2 text-center whitespace-nowrap cursor-pointer"
+                              >
+                                <div className="flex flex-col items-center gap-0.5 leading-tight">
+                                  <span
+                                    className={`font-mono text-[11px] font-semibold ${
+                                      predTimeInfo.tone === 'live'
+                                        ? 'text-emerald-300'
+                                        : predTimeInfo.tone === 'frozen'
+                                        ? 'text-slate-200'
+                                        : predTimeInfo.tone === 'pipeline'
+                                        ? 'text-sky-200'
+                                        : 'text-slate-400'
+                                    }`}
+                                  >
+                                    {predTimeInfo.shortBj}
+                                  </span>
+                                  <span
+                                    className={`px-1 rounded text-[9px] font-bold leading-tight ${
+                                      predTimeInfo.tone === 'live'
+                                        ? 'bg-emerald-500/20 text-emerald-300'
+                                        : predTimeInfo.tone === 'frozen'
+                                        ? 'bg-amber-500/15 text-amber-300'
+                                        : predTimeInfo.tone === 'pipeline'
+                                        ? 'bg-sky-500/15 text-sky-300'
+                                        : 'bg-slate-800/80 text-slate-400'
+                                    }`}
+                                  >
+                                    {predTimeInfo.stageTag}
+                                  </span>
                                 </div>
                               </td>
 

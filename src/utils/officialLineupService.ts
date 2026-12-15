@@ -43,6 +43,8 @@ interface CachedRawEntry {
   /** True once the T<=15m final pre-kickoff pull has succeeded; halts further pre-match polling */
   finalPreKickoffLocked: boolean;
   finalLockedAt: string | null;
+  /** Epoch ms when official XI last recalibrated pre-match AI win-rate (never overwritten post-match) */
+  recalibratedAtMs?: number;
   /** True once post-match summary with final sub minutes has been archived */
   postMatchArchived?: boolean;
 }
@@ -338,8 +340,17 @@ async function fetchRawEspnMatchRosters(
       prev?.initialAwayStarterIds ||
       (!isAtOrPastFinalCutoff ? starterTokenList(awayParsed) : undefined);
 
+    const nowMs = Date.now();
+    const hasAnyOfficial = Boolean(homeParsed?.isOfficial || awayParsed?.isOfficial);
+    const recalibratedAtMs =
+      match.status === 'pre' && hasAnyOfficial
+        ? nowMs
+        : match.status === 'in' && hasAnyOfficial
+        ? prev?.recalibratedAtMs || nowMs
+        : prev?.recalibratedAtMs;
+
     const entry: CachedRawEntry = {
-      fetchedAtMs: Date.now(),
+      fetchedAtMs: nowMs,
       fetchedAtLabel: nowLabel,
       fetchedMinutesToKickoff: minutesToKickoff,
       home: homeParsed,
@@ -349,6 +360,7 @@ async function fetchRawEspnMatchRosters(
       initialAwayStarterIds,
       finalPreKickoffLocked: isAtOrPastFinalCutoff,
       finalLockedAt: isAtOrPastFinalCutoff ? prev?.finalLockedAt || nowLabel : null,
+      recalibratedAtMs,
       postMatchArchived: match.status === 'post',
     };
     persistCachedEntry(match.id, entry);
@@ -1314,6 +1326,14 @@ export async function loadOfficialMatchLineupSnapshot(params: {
   ];
 
   const recalibratedPrediction = recalculatePredictionFromOfficial(match, homeTeam, awayTeam);
+  const effectiveRecalibratedMs =
+    typeof raw.recalibratedAtMs === 'number' && Number.isFinite(raw.recalibratedAtMs)
+      ? raw.recalibratedAtMs
+      : !raw.postMatchArchived &&
+        match.status !== 'post' &&
+        (homeTeam.isOfficial || awayTeam.isOfficial)
+      ? raw.fetchedAtMs
+      : null;
 
   return {
     matchId: match.id,
@@ -1321,6 +1341,9 @@ export async function loadOfficialMatchLineupSnapshot(params: {
     phase,
     minutesToKickoff,
     fetchedAt: raw.fetchedAtLabel,
+    fetchedAtIso: new Date(raw.fetchedAtMs).toISOString(),
+    recalibratedAtIso:
+      effectiveRecalibratedMs !== null ? new Date(effectiveRecalibratedMs).toISOString() : null,
     finalPreKickoffLocked: raw.finalPreKickoffLocked,
     finalLockedAt: raw.finalLockedAt,
     lateWarmupSwaps,
@@ -1328,6 +1351,67 @@ export async function loadOfficialMatchLineupSnapshot(params: {
     away: awayTeam,
     recalibratedPrediction,
   };
+}
+
+export function buildLineupBadgeFromSnapshot(
+  snap: OfficialMatchLineupSnapshot
+): MatchLineupBadgeInfo | null {
+  if (!snap.home.isOfficial && !snap.away.isOfficial) return null;
+  const hHeavy = snap.home.rotation.severity === 'heavy_rotation';
+  const aHeavy = snap.away.rotation.severity === 'heavy_rotation';
+  const heavyRotationSide: MatchLineupBadgeInfo['heavyRotationSide'] =
+    hHeavy && aHeavy ? 'both' : hHeavy ? 'home' : aHeavy ? 'away' : null;
+
+  return {
+    matchId: snap.matchId,
+    confirmed: snap.home.isOfficial && snap.away.isOfficial,
+    partial: snap.home.isOfficial !== snap.away.isOfficial,
+    finalLocked: snap.finalPreKickoffLocked,
+    hasWarmupSwap: snap.lateWarmupSwaps.length > 0,
+    heavyRotationSide,
+    homeOvrDelta: snap.home.rotation.ovrDelta,
+    awayOvrDelta: snap.away.rotation.ovrDelta,
+    fetchedAt: snap.fetchedAt,
+    fetchedAtIso: snap.fetchedAtIso,
+    recalibratedAtIso: snap.recalibratedAtIso ?? undefined,
+  };
+}
+
+/**
+ * Synchronously restores persisted official-XI recalibration timestamps from localStorage
+ * so the match table immediately reflects prior T-85m / T-15m recalibrations across reloads.
+ */
+export function getPersistedLineupBadges(): Map<string, MatchLineupBadgeInfo> {
+  const out = new Map<string, MatchLineupBadgeInfo>();
+  const map = loadPersistedCacheMap();
+  for (const [matchId, entry] of Object.entries(map)) {
+    if (!entry || typeof entry.fetchedAtMs !== 'number') continue;
+    const hOff = Boolean(entry.home?.isOfficial);
+    const aOff = Boolean(entry.away?.isOfficial);
+    if (!hOff && !aOff) continue;
+    const recalMs =
+      typeof entry.recalibratedAtMs === 'number' && Number.isFinite(entry.recalibratedAtMs)
+        ? entry.recalibratedAtMs
+        : !entry.postMatchArchived
+        ? entry.fetchedAtMs
+        : null;
+    if (recalMs === null) continue;
+
+    out.set(matchId, {
+      matchId,
+      confirmed: hOff && aOff,
+      partial: hOff !== aOff,
+      finalLocked: Boolean(entry.finalPreKickoffLocked),
+      hasWarmupSwap: false,
+      heavyRotationSide: null,
+      homeOvrDelta: 0,
+      awayOvrDelta: 0,
+      fetchedAt: entry.fetchedAtLabel || '',
+      fetchedAtIso: new Date(entry.fetchedAtMs).toISOString(),
+      recalibratedAtIso: new Date(recalMs).toISOString(),
+    });
+  }
+  return out;
 }
 
 /**
@@ -1404,24 +1488,10 @@ export async function prefetchImminentMatchLineupBadges(params: {
         cards,
         forceProbe: false,
       });
-      if (!snap.home.isOfficial && !snap.away.isOfficial) return;
-
-      const hHeavy = snap.home.rotation.severity === 'heavy_rotation';
-      const aHeavy = snap.away.rotation.severity === 'heavy_rotation';
-      const heavyRotationSide: MatchLineupBadgeInfo['heavyRotationSide'] =
-        hHeavy && aHeavy ? 'both' : hHeavy ? 'home' : aHeavy ? 'away' : null;
-
-      out.set(m.id, {
-        matchId: m.id,
-        confirmed: snap.home.isOfficial && snap.away.isOfficial,
-        partial: snap.home.isOfficial !== snap.away.isOfficial,
-        finalLocked: snap.finalPreKickoffLocked,
-        hasWarmupSwap: snap.lateWarmupSwaps.length > 0,
-        heavyRotationSide,
-        homeOvrDelta: snap.home.rotation.ovrDelta,
-        awayOvrDelta: snap.away.rotation.ovrDelta,
-        fetchedAt: snap.fetchedAt,
-      });
+      const badge = buildLineupBadgeFromSnapshot(snap);
+      if (badge) {
+        out.set(m.id, badge);
+      }
     })
   );
 
