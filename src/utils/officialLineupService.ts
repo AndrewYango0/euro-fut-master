@@ -16,6 +16,14 @@ import {
   RecalibratedPredictionResult,
 } from '../types/football';
 import { buildBestLineupForClub, FORMATIONS, PitchSlot } from './lineupBuilder';
+import { logAiPredictionUpdate, logApiFetch, logPrematchLineup } from './systemLogService';
+
+export type LineupProbeTrigger =
+  | 'auto_scheduler'
+  | 'modal_open'
+  | 'manual_probe'
+  | 'live_refresh'
+  | 'log_center_probe';
 
 /** Official team sheets typically drop 55-75m before kickoff; start auto-probing at T-85m */
 export const PRE_KICKOFF_PROBE_MINUTES = 85;
@@ -298,11 +306,12 @@ function starterTokenList(side: RawEspnSideRoster | null): string[] | undefined 
 async function fetchRawEspnMatchRosters(
   match: MatchItem,
   minutesToKickoff: number,
-  forceRefresh = false
-): Promise<CachedRawEntry> {
+  forceRefresh = false,
+  trigger: LineupProbeTrigger = 'auto_scheduler'
+): Promise<{ entry: CachedRawEntry; fromNetwork: boolean; prevEntry: CachedRawEntry | null }> {
   const prev = readCachedEntry(match.id);
   if (shouldReuseCachedEntry(match, minutesToKickoff, prev, forceRefresh)) {
-    return prev!;
+    return { entry: prev!, fromNetwork: false, prevEntry: prev };
   }
 
   const controller = new AbortController();
@@ -311,11 +320,28 @@ async function fetchRawEspnMatchRosters(
   const awayEspnTeamId = match.awayClubId.split('_')[1] || '';
   const isAtOrPastFinalCutoff =
     match.status !== 'pre' || minutesToKickoff <= FINAL_LINEUP_CUTOFF_MINUTES;
+  const matchLabel = `${match.homeNameZh} vs ${match.awayNameZh}`;
+  const url = `https://site.api.espn.com/apis/site/v2/sports/soccer/${match.leagueId}/summary?event=${match.id}`;
+  const t0 = performance.now();
 
   try {
-    const url = `https://site.api.espn.com/apis/site/v2/sports/soccer/${match.leagueId}/summary?event=${match.id}`;
     const res = await fetch(url, { signal: controller.signal });
+    const durMs = Math.round(performance.now() - t0);
     if (!res.ok) {
+      logApiFetch({
+        level: 'error',
+        source: 'ESPN 赛事阵容 Summary 接口',
+        action: 'ESPN_SUMMARY_HTTP_ERROR',
+        title: `${matchLabel} 官方阵容接口请求失败 (HTTP ${res.status})`,
+        summary: `触发来源：${trigger}，返回状态码 HTTP ${res.status}`,
+        leagueId: match.leagueId,
+        matchId: match.id,
+        matchLabel,
+        endpoint: url,
+        httpStatus: res.status,
+        durationMs: durMs,
+        details: { trigger, minutesToKickoff, matchStatus: match.status },
+      });
       throw new Error(`HTTP ${res.status}`);
     }
     const data = await res.json();
@@ -331,6 +357,35 @@ async function fetchRawEspnMatchRosters(
     const homeParsed = parseSingleSideRoster(homeNode);
     const awayParsed = parseSingleSideRoster(awayNode);
     const nowLabel = formatNowHhMmSs();
+
+    const confirmedSides =
+      (homeParsed?.isOfficial ? 1 : 0) + (awayParsed?.isOfficial ? 1 : 0);
+    logApiFetch({
+      level: confirmedSides > 0 ? 'success' : 'info',
+      source: 'ESPN 赛事阵容 Summary 接口',
+      action: 'ESPN_SUMMARY_FETCHED',
+      title: `${matchLabel} 赛事大名单接口响应（${confirmedSides === 2 ? '双边首发就绪' : confirmedSides === 1 ? '单边首发就绪' : '暂未公布首发'}）`,
+      summary: `触发源 ${trigger} · 返回 ${rosters.length} 队名单节点，主队首发 ${homeParsed?.starters.length ?? 0} 人 / 客队首发 ${awayParsed?.starters.length ?? 0} 人`,
+      leagueId: match.leagueId,
+      matchId: match.id,
+      matchLabel,
+      endpoint: url,
+      httpStatus: res.status,
+      durationMs: durMs,
+      recordCount: (homeParsed?.starters.length ?? 0) + (awayParsed?.starters.length ?? 0),
+      cacheHit: false,
+      details: {
+        trigger,
+        matchStatus: match.status,
+        minutesToKickoff,
+        homeFormation: homeParsed?.formation ?? null,
+        awayFormation: awayParsed?.formation ?? null,
+        homeStarters: homeParsed?.starters.length ?? 0,
+        awayStarters: awayParsed?.starters.length ?? 0,
+      },
+      dedupeKey: `espn_summary_${match.id}_${confirmedSides}`,
+      dedupeWindowMs: 2500,
+    });
 
     // Preserve first T>15m confirmed starter list so T-15m final pull can detect warm-up changes!
     const initialHomeStarterIds =
@@ -366,10 +421,27 @@ async function fetchRawEspnMatchRosters(
       postMatchArchived: match.status === 'post',
     };
     persistCachedEntry(match.id, entry);
-    return entry;
-  } catch {
+    return { entry, fromNetwork: true, prevEntry: prev };
+  } catch (err) {
+    const durMs = Math.round(performance.now() - t0);
+    if (!(err instanceof Error && err.message.startsWith('HTTP '))) {
+      logApiFetch({
+        level: 'error',
+        source: 'ESPN 赛事阵容 Summary 接口',
+        action: 'ESPN_SUMMARY_NETWORK_ERROR',
+        title: `${matchLabel} 官方阵容接口请求异常`,
+        summary: `触发来源：${trigger}，错误：${err instanceof Error ? err.message : '网络超时或受限'}`,
+        leagueId: match.leagueId,
+        matchId: match.id,
+        matchLabel,
+        endpoint: url,
+        httpStatus: null,
+        durationMs: durMs,
+        details: { trigger, minutesToKickoff, matchStatus: match.status },
+      });
+    }
     if (prev) {
-      return prev;
+      return { entry: prev, fromNetwork: false, prevEntry: prev };
     }
     const fallback: CachedRawEntry = {
       fetchedAtMs: Date.now(),
@@ -382,7 +454,7 @@ async function fetchRawEspnMatchRosters(
       finalLockedAt: null,
     };
     rawRosterCache.set(match.id, fallback);
-    return fallback;
+    return { entry: fallback, fromNetwork: true, prevEntry: prev };
   } finally {
     window.clearTimeout(timer);
   }
@@ -1225,8 +1297,9 @@ export async function loadOfficialMatchLineupSnapshot(params: {
   clubs: ClubSummary[];
   cards: FutCard[];
   forceProbe?: boolean;
+  trigger?: LineupProbeTrigger;
 }): Promise<OfficialMatchLineupSnapshot> {
-  const { match, clubs, cards, forceProbe = false } = params;
+  const { match, clubs, cards, forceProbe = false, trigger = forceProbe ? 'manual_probe' : 'auto_scheduler' } = params;
   const minutesToKickoff = getMinutesToKickoff(match.kickoffUtc);
 
   const homeClub = clubs.find((c) => c.id === match.homeClubId) || null;
@@ -1277,7 +1350,12 @@ export async function loadOfficialMatchLineupSnapshot(params: {
     };
   }
 
-  const raw = await fetchRawEspnMatchRosters(match, minutesToKickoff, forceProbe);
+  const { entry: raw, fromNetwork, prevEntry } = await fetchRawEspnMatchRosters(
+    match,
+    minutesToKickoff,
+    forceProbe,
+    trigger
+  );
   const homeTeam = buildSideOfficialLineup(
     raw.home,
     match.leagueId,
@@ -1336,6 +1414,180 @@ export async function loadOfficialMatchLineupSnapshot(params: {
         (homeTeam.isOfficial || awayTeam.isOfficial)
       ? raw.fetchedAtMs
       : null;
+
+  // Record structured Pre-Match Lineup Confirmation & Live AI Prediction Recalibration logs
+  if (fromNetwork) {
+    const matchLabel = `${match.homeNameZh} vs ${match.awayNameZh}`;
+    const triggerLabelMap: Record<LineupProbeTrigger, string> = {
+      auto_scheduler: 'T-85m/T-15m 自动调度器',
+      modal_open: '赛事弹窗自动核验',
+      manual_probe: '手动核验官方首发',
+      live_refresh: '即时比分联动探测',
+      log_center_probe: '日志中心一键检测',
+    };
+    const srcLabel = triggerLabelMap[trigger] || '赛前阵容监控';
+    const isHeavy =
+      homeTeam.rotation.severity === 'heavy_rotation' ||
+      awayTeam.rotation.severity === 'heavy_rotation';
+    const isMinor =
+      homeTeam.rotation.severity === 'minor_rotation' ||
+      awayTeam.rotation.severity === 'minor_rotation';
+    const rotationAlert =
+      lateWarmupSwaps.length > 0
+        ? `热身临时换人 ${lateWarmupSwaps.length} 处`
+        : isHeavy
+        ? '主力大幅轮换预警'
+        : isMinor
+        ? '局部轮换微调'
+        : null;
+
+    const justLocked = Boolean(raw.finalPreKickoffLocked && !prevEntry?.finalPreKickoffLocked);
+    const lineupAction =
+      match.status === 'post'
+        ? 'POST_MATCH_XI_ARCHIVED'
+        : lateWarmupSwaps.length > 0
+        ? 'WARMUP_SWAP_DETECTED'
+        : justLocked && phase === 'confirmed'
+        ? 'FINAL_T15_LOCKED'
+        : phase === 'confirmed'
+        ? 'OFFICIAL_XI_CONFIRMED'
+        : phase === 'partial'
+        ? 'OFFICIAL_XI_PARTIAL'
+        : phase === 'unavailable'
+        ? 'OFFICIAL_XI_UNAVAILABLE'
+        : 'OFFICIAL_XI_AWAITING';
+
+    const lineupLevel =
+      phase === 'unavailable'
+        ? 'warn'
+        : lateWarmupSwaps.length > 0 || isHeavy
+        ? 'warn'
+        : phase === 'confirmed'
+        ? 'success'
+        : 'info';
+
+    const titleText =
+      match.status === 'post'
+        ? `${matchLabel} 完场官方首发已归档`
+        : lateWarmupSwaps.length > 0
+        ? `${matchLabel} 检测到赛前热身临阵换人（${lateWarmupSwaps.length}人）`
+        : justLocked && phase === 'confirmed'
+        ? `${matchLabel} T-15m 终版官方首发锁定`
+        : phase === 'confirmed'
+        ? `${matchLabel} 双方赛前官方 11 人首发已确定`
+        : phase === 'partial'
+        ? `${matchLabel} 单边官方首发已公布（${homeTeam.isOfficial ? match.homeNameZh : match.awayNameZh}）`
+        : phase === 'unavailable'
+        ? `${matchLabel} 暂未获取到官方阵容（网络受限或无数据）`
+        : `${matchLabel} 赛前探测：官方首发尚未公布（距开赛约 ${minutesToKickoff} 分钟）`;
+
+    const summaryParts: string[] = [];
+    if (homeTeam.isOfficial) {
+      summaryParts.push(
+        `${match.homeNameZh}(${homeTeam.formation} · 均评${homeTeam.avgStarterOvr}, Δ${homeTeam.rotation.ovrDelta >= 0 ? '+' : ''}${homeTeam.rotation.ovrDelta})`
+      );
+    } else {
+      summaryParts.push(`${match.homeNameZh}(待公布)`);
+    }
+    if (awayTeam.isOfficial) {
+      summaryParts.push(
+        `${match.awayNameZh}(${awayTeam.formation} · 均评${awayTeam.avgStarterOvr}, Δ${awayTeam.rotation.ovrDelta >= 0 ? '+' : ''}${awayTeam.rotation.ovrDelta})`
+      );
+    } else {
+      summaryParts.push(`${match.awayNameZh}(待公布)`);
+    }
+    if (lateWarmupSwaps.length > 0) {
+      summaryParts.push(
+        `热身换人：${lateWarmupSwaps
+          .map((s) => `${s.clubNameZh} ${s.outPlayer.nameZh || s.outPlayer.shortName}→${s.inPlayer.nameZh || s.inPlayer.shortName}`)
+          .join('；')}`
+      );
+    }
+
+    logPrematchLineup({
+      level: lineupLevel,
+      source: srcLabel,
+      action: lineupAction,
+      title: titleText,
+      summary: summaryParts.join(' ｜ '),
+      leagueId: match.leagueId,
+      matchId: match.id,
+      matchLabel,
+      lineupPhase: phase,
+      minutesToKickoff,
+      finalLocked: raw.finalPreKickoffLocked,
+      homeFormation: homeTeam.isOfficial ? homeTeam.formation : null,
+      awayFormation: awayTeam.isOfficial ? awayTeam.formation : null,
+      rotationAlert,
+      warmupSwapCount: lateWarmupSwaps.length,
+      details: {
+        trigger,
+        matchStatus: match.status,
+        kickoffUtc: match.kickoffUtc,
+        homeConfirmed: homeTeam.isOfficial,
+        awayConfirmed: awayTeam.isOfficial,
+        homeAvgOvr: homeTeam.avgStarterOvr,
+        homeOvrDelta: homeTeam.rotation.ovrDelta,
+        homeSeverity: homeTeam.rotation.severity,
+        homeRotationSummary: homeTeam.rotation.summaryText,
+        awayAvgOvr: awayTeam.avgStarterOvr,
+        awayOvrDelta: awayTeam.rotation.ovrDelta,
+        awaySeverity: awayTeam.rotation.severity,
+        awayRotationSummary: awayTeam.rotation.summaryText,
+        finalLockedAt: raw.finalLockedAt,
+        lateWarmupSwaps: lateWarmupSwaps.map((s) => ({
+          side: s.side,
+          club: s.clubNameZh,
+          out: s.outPlayer.nameZh || s.outPlayer.shortName,
+          in: s.inPlayer.nameZh || s.inPlayer.shortName,
+        })),
+      },
+      dedupeKey: `lineup_${match.id}_${lineupAction}_${raw.finalPreKickoffLocked}`,
+      dedupeWindowMs: 4000,
+    });
+
+    if (recalibratedPrediction && match.status !== 'post') {
+      const base = match.prediction;
+      const dH = Number((recalibratedPrediction.homeWinProb - base.homeWinProb).toFixed(1));
+      const dD = Number((recalibratedPrediction.drawProb - base.drawProb).toFixed(1));
+      const dA = Number((recalibratedPrediction.awayWinProb - base.awayWinProb).toFixed(1));
+      logAiPredictionUpdate({
+        level: recalibratedPrediction.pickChanged ? 'warn' : 'success',
+        source: 'AI 临场首发重算引擎',
+        action: raw.finalPreKickoffLocked
+          ? 'AI_T15_FINAL_RECALIBRATION'
+          : 'AI_LINEUP_RECALIBRATION',
+        title: `${matchLabel} 官方首发触发 AI 胜率重算${recalibratedPrediction.pickChanged ? '（推荐方向变更）' : ''}`,
+        summary: recalibratedPrediction.adjustmentNote,
+        leagueId: match.leagueId,
+        matchId: match.id,
+        matchLabel,
+        predictionStage: raw.finalPreKickoffLocked ? 'official_lineup' : 'live_recalibrated',
+        pickBefore: base.pickLabel,
+        pickAfter: recalibratedPrediction.pickLabel,
+        probSummary: `主 ${recalibratedPrediction.homeWinProb}% / 平 ${recalibratedPrediction.drawProb}% / 客 ${recalibratedPrediction.awayWinProb}%`,
+        deltaSummary: `Δ胜率 ${dH >= 0 ? '+' : ''}${dH}% / ${dD >= 0 ? '+' : ''}${dD}% / ${dA >= 0 ? '+' : ''}${dA}% · 均评差 ${recalibratedPrediction.netHomeOvrEdgeShift >= 0 ? '+' : ''}${recalibratedPrediction.netHomeOvrEdgeShift}`,
+        minutesToKickoff,
+        finalLocked: raw.finalPreKickoffLocked,
+        details: {
+          trigger,
+          baselineXg: [base.homeXg, base.awayXg],
+          recalibratedXg: [recalibratedPrediction.homeXg, recalibratedPrediction.awayXg],
+          baselineProbs: [base.homeWinProb, base.drawProb, base.awayWinProb],
+          recalibratedProbs: [
+            recalibratedPrediction.homeWinProb,
+            recalibratedPrediction.drawProb,
+            recalibratedPrediction.awayWinProb,
+          ],
+          pickChanged: recalibratedPrediction.pickChanged,
+          netHomeOvrEdgeShift: recalibratedPrediction.netHomeOvrEdgeShift,
+          topScore: recalibratedPrediction.topScores[0]?.score || null,
+        },
+        dedupeKey: `ai_recal_${match.id}_${recalibratedPrediction.pickCode}_${raw.finalPreKickoffLocked}`,
+        dedupeWindowMs: 5000,
+      });
+    }
+  }
 
   return {
     matchId: match.id,
@@ -1467,8 +1719,10 @@ export async function prefetchImminentMatchLineupBadges(params: {
   matches: MatchItem[];
   clubs: ClubSummary[];
   cards: FutCard[];
+  trigger?: LineupProbeTrigger;
+  forceProbe?: boolean;
 }): Promise<Map<string, MatchLineupBadgeInfo>> {
-  const { matches, clubs, cards } = params;
+  const { matches, clubs, cards, trigger = 'auto_scheduler', forceProbe = false } = params;
   const out = new Map<string, MatchLineupBadgeInfo>();
   if (!matches.length || !cards.length) return out;
 
@@ -1482,13 +1736,35 @@ export async function prefetchImminentMatchLineupBadges(params: {
     .sort((a, b) => a.kickoffUtc.localeCompare(b.kickoffUtc))
     .slice(0, 12);
 
+  if (candidates.length === 0 && trigger === 'log_center_probe') {
+    const nextPre = matches
+      .filter((m) => m.status === 'pre')
+      .sort((a, b) => a.kickoffUtc.localeCompare(b.kickoffUtc))[0];
+    logPrematchLineup({
+      level: 'info',
+      source: '日志中心一键检测',
+      action: 'IMMINENT_SWEEP_EMPTY',
+      title: '当前暂无进入 T-85m 赛前阵容发布窗口的比赛',
+      summary: nextPre
+        ? `最近一场待赛为 ${nextPre.homeNameZh} vs ${nextPre.awayNameZh}（北京时间 ${nextPre.dateBj} ${nextPre.timeBj}，距开赛约 ${getMinutesToKickoff(nextPre.kickoffUtc)} 分钟），进入赛前 85 分钟后将自动触发官方首发探测。`
+        : '当前赛程池中暂无待赛场次。',
+      leagueId: nextPre?.leagueId || 'all',
+      matchId: nextPre?.id,
+      matchLabel: nextPre ? `${nextPre.homeNameZh} vs ${nextPre.awayNameZh}` : undefined,
+      lineupPhase: 'far_pre',
+      minutesToKickoff: nextPre ? getMinutesToKickoff(nextPre.kickoffUtc) : null,
+    });
+    return out;
+  }
+
   await Promise.all(
     candidates.map(async (m) => {
       const snap = await loadOfficialMatchLineupSnapshot({
         match: m,
         clubs,
         cards,
-        forceProbe: false,
+        forceProbe,
+        trigger,
       });
       const badge = buildLineupBadgeFromSnapshot(snap);
       if (badge) {

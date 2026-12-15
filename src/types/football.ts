@@ -232,6 +232,7 @@ export interface DatasetIndex {
   matchHubGeneratedAt?: string | null;
   aiReviewGeneratedAt?: string | null;
   teamFormationsGeneratedAt?: string | null;
+  systemLogsGeneratedAt?: string | null;
   availableMonths: {
     month: string;
     label: string;
@@ -1265,4 +1266,72 @@ export interface TeamFormationsDataset {
   };
   leagueSummaries: LeagueFormationSummary[];
   clubs: ClubFormationProfile[];
+}
+
+/* ============================================================================
+ * System Log Center Types (AI Predictions, API Data Fetches, Pre-Match Lineups)
+ * ========================================================================== */
+
+export type SystemLogCategory = 'ai_prediction' | 'api_fetch' | 'prematch_lineup';
+
+export type SystemLogLevel = 'info' | 'success' | 'warn' | 'error';
+
+export type SystemLogOrigin = 'runtime' | 'pipeline';
+
+export interface SystemLogEntry {
+  id: string;
+  timestamp: string; // ISO-8601 UTC timestamp
+  category: SystemLogCategory;
+  level: SystemLogLevel;
+  origin: SystemLogOrigin;
+  source: string;
+  action: string;
+  title: string;
+  summary: string;
+  leagueId?: LeagueId | 'all';
+  leagueName?: string;
+  matchId?: string;
+  matchLabel?: string;
+  // API fetch telemetry
+  endpoint?: string;
+  httpStatus?: number | null;
+  durationMs?: number | null;
+  recordCount?: number | null;
+  cacheHit?: boolean;
+  // AI prediction update telemetry
+  predictionStage?: PredictionStage;
+  pickBefore?: string;
+  pickAfter?: string;
+  probSummary?: string;
+  deltaSummary?: string;
+  // Pre-match lineup confirmation telemetry
+  lineupPhase?: OfficialLineupPhase;
+  minutesToKickoff?: number | null;
+  finalLocked?: boolean;
+  homeFormation?: string | null;
+  awayFormation?: string | null;
+  rotationAlert?: string | null;
+  warmupSwapCount?: number;
+  // Expandable structured metadata
+  details?: Record<string, unknown>;
+}
+
+export interface PipelineRunSummary {
+  id: string;
+  pipeline: 'match_hub' | 'monthly_cards' | 'weekly_intel' | 'team_formations';
+  pipelineLabel: string;
+  startedAt: string;
+  finishedAt: string;
+  durationMs: number;
+  status: 'success' | 'partial' | 'error';
+  summary: string;
+  counts?: Record<string, number>;
+}
+
+export interface SystemLogsDataset {
+  generatedAt: string;
+  version: number;
+  maxEntries: number;
+  pipelineRuns: PipelineRunSummary[];
+  entries: SystemLogEntry[];
 }

@@ -43,6 +43,12 @@ from generate_monthly_cards import (  # noqa: E402
     norm_text,
     resolve_player_name_zh,
 )
+from system_logger import (  # noqa: E402
+    append_system_logs,
+    make_log_entry,
+    make_pipeline_run,
+    now_utc_iso,
+)
 
 COMPACT_LINEUP_CACHE_DIR = CACHE_DIR / "espn" / "lineups_compact"
 LEGACY_SUMMARY_CACHE_DIR = CACHE_DIR / "espn" / "summaries"
@@ -919,6 +925,7 @@ def classify_usage_tier(
 
 def build_team_formations(refresh: bool = False, max_workers: int = 16) -> None:
     t0 = time.time()
+    started_iso = now_utc_iso()
     idx_file = OUTPUT_DIR / "index.json"
     hub_file = OUTPUT_DIR / "match_hub.json"
 
@@ -1659,11 +1666,54 @@ def build_team_formations(refresh: bool = False, max_workers: int = 16) -> None:
         print(f"[TeamFormations] Warning updating index.json: {err}")
 
     size_kb = out_file.stat().st_size / 1024.0
+    elapsed_ms = int((time.time() - t0) * 1000)
     print(
         f"[TeamFormations] Wrote {out_file} ({size_kb:.1f} KB) in {time.time() - t0:.1f}s | "
         f"Clubs: {len(club_profiles)}, Matches: {len(lineup_by_match_id)}, "
         f"Top formation: {dataset['globalSummary']['topFormation']}, "
         f"Used players: {total_unique_used_players}"
+    )
+    append_system_logs(
+        output_dir=OUTPUT_DIR,
+        new_entries=[
+            make_log_entry(
+                category="api_fetch",
+                level="warn" if failed_count > 10 else "success",
+                source="ESPN 完场官方首发阵型接口",
+                action="TEAM_FORMATIONS_ROSTER_SYNC",
+                title=f"五大联赛 {len(lineup_by_match_id)} 场完场赛事官方首发阵型同步完成",
+                summary=f"目标完场 {len(post_matches)} 场，成功加载 {len(lineup_by_match_id)} 场（缺失 {failed_count} 场），覆盖 {len(club_profiles)} 队 {total_unique_used_players} 名登场球员，主流阵型 {dataset['globalSummary']['topFormation']}",
+                timestamp=generated_at,
+                league_id="all",
+                league_name="五大联赛",
+                endpoint="https://site.api.espn.com/apis/site/v2/sports/soccer/{league}/summary?event={matchId}",
+                http_status=200,
+                duration_ms=elapsed_ms,
+                record_count=len(lineup_by_match_id),
+                cache_hit=not refresh,
+                details={
+                    "targetMatches": len(post_matches),
+                    "loadedMatches": len(lineup_by_match_id),
+                    "missingMatches": failed_count,
+                    "clubs": len(club_profiles),
+                    "topFormation": dataset["globalSummary"]["topFormation"],
+                },
+            )
+        ],
+        run_summary=make_pipeline_run(
+            pipeline="team_formations",
+            started_at=started_iso,
+            finished_at=generated_at,
+            duration_ms=elapsed_ms,
+            status="partial" if failed_count > 10 else "success",
+            summary=f"完成 {len(club_profiles)} 队共 {len(lineup_by_match_id)} 场真实首发阵型与 {total_unique_used_players} 名球员出场层级统计",
+            counts={
+                "clubs": len(club_profiles),
+                "matchesAnalyzed": len(lineup_by_match_id),
+                "missingMatches": failed_count,
+                "usedPlayers": total_unique_used_players,
+            },
+        ),
     )
 
 

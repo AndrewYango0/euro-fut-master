@@ -41,6 +41,12 @@ sys.path.insert(0, str(SCRIPT_DIR))
 from star_names_zh import STAR_NAMES_ZH  # noqa: E402
 from transliterate_zh import transliterate_football_name  # noqa: E402
 from weekly_intel import enrich_dataset_with_weekly_intel  # noqa: E402
+from system_logger import (  # noqa: E402
+    append_system_logs,
+    make_log_entry,
+    make_pipeline_run,
+    now_utc_iso,
+)
 
 CACHE_DIR = SCRIPT_DIR / "cache"
 OUTPUT_DIR = PROJECT_ROOT / "public" / "data"
@@ -1634,12 +1640,15 @@ def generate_months(
 
     avail_months.sort(key=lambda x: x["month"], reverse=True)
     idx_file = OUTPUT_DIR / "index.json"
-    existing_hub_ts: str | None = None
+    existing_idx: dict[str, Any] = {}
     if idx_file.exists():
         try:
-            existing_hub_ts = json.loads(idx_file.read_text(encoding="utf-8")).get("matchHubGeneratedAt")
+            parsed_idx = json.loads(idx_file.read_text(encoding="utf-8"))
+            if isinstance(parsed_idx, dict):
+                existing_idx = parsed_idx
         except Exception:
             pass
+    existing_hub_ts: str | None = existing_idx.get("matchHubGeneratedAt")
     if not existing_hub_ts and (OUTPUT_DIR / "match_hub.json").exists():
         try:
             existing_hub_ts = json.loads((OUTPUT_DIR / "match_hub.json").read_text(encoding="utf-8")).get("generatedAt")
@@ -1651,8 +1660,83 @@ def generate_months(
         "matchHubGeneratedAt": existing_hub_ts,
         "availableMonths": avail_months,
     }
+    for keep_key in ("aiReviewGeneratedAt", "teamFormationsGeneratedAt", "systemLogsGeneratedAt"):
+        if existing_idx.get(keep_key):
+            index_payload[keep_key] = existing_idx[keep_key]
     idx_file.write_text(json.dumps(index_payload, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"\n[DONE] Updated {OUTPUT_DIR / 'index.json'} ({len(avail_months)} monthly editions available).")
+
+    # Record structured pipeline logs for monthly cards & weekly intel API fetches
+    finished_iso = now_utc_iso()
+    latest_ds = monthly_datasets.get(months[-1]) if months else None
+    card_logs: list[dict[str, Any]] = []
+    if latest_ds:
+        card_logs.append(
+            make_log_entry(
+                category="api_fetch",
+                level="success",
+                source="EA Sports FC + ESPN 球员大名单管线",
+                action="MONTHLY_CARDS_PIPELINE_SYNC",
+                title=f"{latest_ds['month']} 月度角色卡与评分底盘同步完成（{len(latest_ds['cards'])} 张）",
+                summary=f"同步五大联赛 {latest_ds['totalClubs']} 队：{latest_ds['totalPlayers']} 球员 + {latest_ds['totalCoaches']} 主帅（refresh={refresh}, weekly_sync={weekly_sync}, refresh_ea={refresh_ea}）",
+                timestamp=finished_iso,
+                league_id="all",
+                league_name="五大联赛",
+                endpoint="https://drop-api.ea.com/rating/ea-sports-fc & https://site.api.espn.com/apis/site/v2/sports/soccer/{league}/teams",
+                http_status=200,
+                cache_hit=not (refresh or refresh_ea or weekly_sync),
+                record_count=len(latest_ds["cards"]),
+                details={
+                    "monthsGenerated": months,
+                    "totalClubs": latest_ds["totalClubs"],
+                    "totalPlayers": latest_ds["totalPlayers"],
+                    "totalCoaches": latest_ds["totalCoaches"],
+                },
+            )
+        )
+        wi = latest_ds.get("weeklyIntel")
+        if isinstance(wi, dict):
+            card_logs.append(
+                make_log_entry(
+                    category="api_fetch",
+                    level="success",
+                    source="Transfermarkt / FPL / Google News 情报雷达",
+                    action="WEEKLY_INTEL_MULTI_API_SYNC",
+                    title=f"每周伤停、停赛与更衣室情报抓取完成（{wi.get('weekLabel', '')}）",
+                    summary=f"伤缺 {wi.get('totalInjured', 0)} 人 · 存疑 {wi.get('totalDoubtful', 0)} 人 · 停赛 {wi.get('totalSuspended', 0)} 人 · 黄牌预警 {wi.get('totalYellowWarning', 0)} 人 · 更衣室风波 {wi.get('conflictClubsCount', 0)} 队({wi.get('conflictItemsCount', 0)} 条)",
+                    timestamp=wi.get("syncedAt") or finished_iso,
+                    league_id="all",
+                    league_name="五大联赛",
+                    endpoint="https://www.transfermarkt.com / https://fantasy.premierleague.com/api/bootstrap-static/ / https://news.google.com/rss/search",
+                    http_status=200,
+                    record_count=int(wi.get("totalInjured", 0))
+                    + int(wi.get("totalDoubtful", 0))
+                    + int(wi.get("totalSuspended", 0))
+                    + int(wi.get("conflictItemsCount", 0)),
+                    details=dict(wi),
+                )
+            )
+        append_system_logs(
+            output_dir=OUTPUT_DIR,
+            new_entries=card_logs,
+            run_summary=make_pipeline_run(
+                pipeline="weekly_intel" if weekly_sync else "monthly_cards",
+                started_at=latest_ds["generatedAt"],
+                finished_at=finished_iso,
+                duration_ms=0,
+                status="success",
+                summary=f"生成 {','.join(months)} 角色卡（{len(latest_ds['cards'])} 张）"
+                + (
+                    f"，伤停 {latest_ds['weeklyIntel']['totalInjured']} / 停赛 {latest_ds['weeklyIntel']['totalSuspended']}"
+                    if isinstance(latest_ds.get("weeklyIntel"), dict)
+                    else ""
+                ),
+                counts={
+                    "totalCards": len(latest_ds["cards"]),
+                    "totalClubs": latest_ds["totalClubs"],
+                },
+            ),
+        )
 
 
 def default_season_backfill_months() -> list[str]:

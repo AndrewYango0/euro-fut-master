@@ -7,6 +7,7 @@ import {
   parseBackupText,
   UserPreferencesState,
 } from './userPreferences';
+import { logApiFetch } from './systemLogService';
 
 export const CLOUD_CONFIG_STORAGE_KEY = 'euro_fut_master_gist_sync_v1';
 export const GIST_SYNC_FILENAME = 'euro-fut-master-sync.json';
@@ -362,6 +363,7 @@ export function useCloudSync(options: {
         return { ok: false, message: '同步任务正在进行中，请稍候…' };
       }
       busyRef.current = true;
+      const syncStart = performance.now();
       setSyncState({
         status: 'syncing',
         message:
@@ -418,10 +420,31 @@ export function useCloudSync(options: {
           lastDirection: direction,
         }));
         setSyncState({ status: 'synced', message: msg });
+        logApiFetch({
+          level: 'success',
+          source: 'GitHub Gist 私有云同步接口',
+          action: `GIST_SYNC_${direction.toUpperCase()}`,
+          title: `GitHub Gist 云同步完成（${direction === 'push' ? '推送' : direction === 'pull' ? '拉取' : '双向合并'}）`,
+          summary: msg,
+          endpoint: `https://api.github.com/gists/${gid.slice(0, 8)}***`,
+          httpStatus: 200,
+          durationMs: Math.round(performance.now() - syncStart),
+          details: { direction, silent: Boolean(opts?.silent) },
+        });
         return { ok: true, message: msg, gistId: gid };
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : '云端同步失败，请稍后重试。';
         setSyncState({ status: 'error', message: errMsg });
+        logApiFetch({
+          level: 'error',
+          source: 'GitHub Gist 私有云同步接口',
+          action: `GIST_SYNC_${direction.toUpperCase()}_FAILED`,
+          title: `GitHub Gist 云同步失败（${direction}）`,
+          summary: errMsg,
+          endpoint: `https://api.github.com/gists/${gid.slice(0, 8)}***`,
+          durationMs: Math.round(performance.now() - syncStart),
+          details: { direction, silent: Boolean(opts?.silent) },
+        });
         return { ok: false, message: errMsg };
       } finally {
         busyRef.current = false;

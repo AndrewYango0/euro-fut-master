@@ -13,6 +13,7 @@ import {
   Loader2,
   Moon,
   Radio,
+  ScrollText,
   Siren,
   Sparkles,
   Sun,
@@ -32,6 +33,7 @@ import { LiveMatchTicker } from './components/LiveMatchTicker';
 import { MatchAnalysisModal } from './components/MatchAnalysisModal';
 import { MatchCenterView } from './components/MatchCenterView';
 import { PredictionSimulatorView } from './components/PredictionSimulatorView';
+import { SystemLogsView } from './components/SystemLogsView';
 import { TacticalBoardView } from './components/TacticalBoardView';
 import { TeamFormationsView } from './components/TeamFormationsView';
 import { TrendsLeaderboardView } from './components/TrendsLeaderboardView';
@@ -47,6 +49,7 @@ import {
   MatchLineupBadgeInfo,
   MatchReviewRecord,
   MonthlyDataset,
+  SystemLogsDataset,
   TeamFormationsDataset,
 } from './types/football';
 import {
@@ -62,11 +65,14 @@ import {
 } from './utils/dataLoader';
 import { fetchLiveEspnUpdatesForDates } from './utils/liveScoreService';
 import {
+  buildLineupBadgeFromSnapshot,
   getNextPreKickoffScheduleDelayMs,
   getPersistedLineupBadges,
+  loadOfficialMatchLineupSnapshot,
   prefetchImminentMatchLineupBadges,
 } from './utils/officialLineupService';
 import { resolveLastAiPredictionTime } from './utils/predictionTime';
+import { logAiPredictionUpdate } from './utils/systemLogService';
 import { ActiveTab, useUserPreferences } from './utils/userPreferences';
 
 export const App: React.FC = () => {
@@ -76,6 +82,7 @@ export const App: React.FC = () => {
   const [matchHub, setMatchHub] = useState<MatchHubDataset | null>(null);
   const [staticReviewLedger, setStaticReviewLedger] = useState<AiReviewLedgerDataset | null>(null);
   const [teamFormations, setTeamFormations] = useState<TeamFormationsDataset | null>(null);
+  const [systemLogsDataset, setSystemLogsDataset] = useState<SystemLogsDataset | null>(null);
   const [livePatches, setLivePatches] = useState<Map<string, Partial<MatchItem>>>(
     () => new Map()
   );
@@ -131,6 +138,7 @@ export const App: React.FC = () => {
     updateTeamFormationsPrefs,
     updateLeagueDbPrefs,
     updateReviewCenterPrefs,
+    updateLogCenterPrefs,
     upsertLiveReviews,
     saveMatchReviewNote,
     deleteMatchReviewNote,
@@ -191,6 +199,7 @@ export const App: React.FC = () => {
           matchHub: hubJson,
           aiReviewLedger: ledgerJson,
           teamFormations: formationsJson,
+          systemLogs: logsJson,
           source,
         } = await loadBootstrapDatasets();
         if (cancelled) return;
@@ -204,6 +213,9 @@ export const App: React.FC = () => {
         }
         if (formationsJson) {
           setTeamFormations(formationsJson);
+        }
+        if (logsJson) {
+          setSystemLogsDataset(logsJson);
         }
       } catch (err) {
         if (!cancelled) {
@@ -307,6 +319,7 @@ export const App: React.FC = () => {
         matches: mergedMatches,
         clubs: currentDataset.clubs,
         cards: currentDataset.cards,
+        trigger: 'live_refresh',
       });
       if (badgeUpdates.size > 0) {
         setLineupBadges((prev) => {
@@ -345,6 +358,7 @@ export const App: React.FC = () => {
         matches: mergedMatches,
         clubs: currentDataset.clubs,
         cards: currentDataset.cards,
+        trigger: 'auto_scheduler',
       });
       if (!cancelled && badgeUpdates.size > 0) {
         setLineupBadges((prev) => {
@@ -440,6 +454,32 @@ export const App: React.FC = () => {
     }
     if (freshRecords.length > 0) {
       upsertLiveReviews(freshRecords);
+      for (const rec of freshRecords) {
+        const matchLabel = `${rec.homeNameZh} vs ${rec.awayNameZh}`;
+        logAiPredictionUpdate({
+          level: rec.comparison.primaryHit ? 'success' : 'warn',
+          source: '实时完场 AI 自动复盘引擎',
+          action: 'LIVE_MATCH_SETTLED',
+          title: `${matchLabel} 完场实况结算（${rec.actual.scoreText} · ${rec.comparison.primaryHit ? '预测命中' : '方向偏差'}）`,
+          summary: `赛前推荐【${rec.predicted.pickLabel}】，实际赛果 ${rec.actual.resultLabel}（契合度 ${rec.comparison.alignmentScore}分）。${rec.rootCauseSummary}`,
+          leagueId: rec.leagueId,
+          leagueName: rec.leagueName,
+          matchId: rec.matchId,
+          matchLabel,
+          predictionStage: 'frozen_prematch',
+          pickAfter: rec.predicted.pickLabel,
+          probSummary: `主 ${rec.predicted.homeWinProb}% / 平 ${rec.predicted.drawProb}% / 客 ${rec.predicted.awayWinProb}%`,
+          deltaSummary: `实况 ${rec.actual.scoreText} · Brier ${rec.comparison.brierScore}`,
+          details: {
+            discrepancyLevel: rec.comparison.discrepancyLevel,
+            primaryVerdict: rec.comparison.primaryVerdict,
+            alignmentScore: rec.comparison.alignmentScore,
+            extractedLesson: rec.extractedLesson,
+          },
+          dedupeKey: `live_settle_${rec.matchId}`,
+          dedupeWindowMs: 60_000,
+        });
+      }
     }
   }, [
     mergedMatches,
@@ -490,6 +530,42 @@ export const App: React.FC = () => {
       return next;
     });
   }, []);
+
+  const handleProbeImminentLineups = useCallback(async () => {
+    if (!currentDataset || mergedMatches.length === 0) return;
+    const badgeUpdates = await prefetchImminentMatchLineupBadges({
+      matches: mergedMatches,
+      clubs: currentDataset.clubs,
+      cards: currentDataset.cards,
+      trigger: 'log_center_probe',
+      forceProbe: true,
+    });
+    if (badgeUpdates.size > 0) {
+      setLineupBadges((prev) => {
+        const next = new Map(prev);
+        badgeUpdates.forEach((v, k) => next.set(k, v));
+        return next;
+      });
+    }
+  }, [currentDataset, mergedMatches]);
+
+  const handleProbeSingleMatchLineup = useCallback(
+    async (match: MatchItem) => {
+      if (!currentDataset) return;
+      const snap = await loadOfficialMatchLineupSnapshot({
+        match,
+        clubs: currentDataset.clubs,
+        cards: currentDataset.cards,
+        forceProbe: true,
+        trigger: 'log_center_probe',
+      });
+      const badge = buildLineupBadgeFromSnapshot(snap);
+      if (badge) {
+        handleLineupBadgeUpdate(badge);
+      }
+    },
+    [currentDataset, handleLineupBadgeUpdate]
+  );
 
   const clubExpById = useMemo(() => {
     const map = new Map(
@@ -730,6 +806,11 @@ export const App: React.FC = () => {
                 id: 'pk',
                 label: `PK对比台${comparedIds.length ? ` (${comparedIds.length})` : ''}`,
                 icon: GitCompare,
+              },
+              {
+                id: 'logs',
+                label: '日志中心',
+                icon: ScrollText,
               },
             ].map((tab) => {
               const Icon = tab.icon;
@@ -1022,6 +1103,28 @@ export const App: React.FC = () => {
                 onClearAll={clearComparedCards}
                 onSetCards={(list) => setComparedCardIds(list.slice(0, 3).map((c) => c.id))}
                 onSelectCard={setActiveCard}
+              />
+            )}
+
+            {activeTab === 'logs' && (
+              <SystemLogsView
+                pipelineLogs={systemLogsDataset}
+                indexData={indexData}
+                dataSource={dataSource}
+                matches={mergedMatches}
+                lineupBadges={lineupBadges}
+                logPrefs={prefs.logCenter}
+                liveStatus={{
+                  ...liveStatus,
+                  autoRefresh: prefs.autoRefreshLive,
+                  inProgressCount,
+                }}
+                onUpdatePrefs={updateLogCenterPrefs}
+                onRefreshLive={handleRefreshLiveScores}
+                onProbeImminentLineups={handleProbeImminentLineups}
+                onProbeSingleMatchLineup={handleProbeSingleMatchLineup}
+                onSelectMatch={(m) => setActiveMatchId(m.id)}
+                onJumpToReview={() => setActiveTab('review')}
               />
             )}
           </>

@@ -36,6 +36,9 @@ export const ComplianceFooter: React.FC<ComplianceFooterProps> = ({ onNavigateTa
               <button type="button" onClick={() => onNavigateTab('simulator')} className="hover:text-amber-300 cursor-pointer">
                 3/1/0 模拟过关计算器
               </button>
+              <button type="button" onClick={() => onNavigateTab('logs')} className="hover:text-amber-300 cursor-pointer">
+                系统运行日志中心
+              </button>
             </div>
           </div>
 

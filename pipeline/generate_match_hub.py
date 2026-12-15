@@ -34,6 +34,13 @@ from generate_monthly_cards import (
 )
 from star_names_zh import STAR_NAMES_ZH
 from ai_review_learning import run_closed_loop_review_and_calibration
+from system_logger import (
+    append_system_logs,
+    make_log_entry,
+    make_pipeline_run,
+    now_utc_iso,
+    stable_log_id,
+)
 
 BJ_TZ = timezone(timedelta(hours=8))
 WEEKDAY_ZH = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
@@ -874,6 +881,9 @@ def fetch_official_lineups_for_imminent_matches(
 
 
 def build_match_hub(refresh: bool = False) -> None:
+    run_started_iso = now_utc_iso()
+    run_t0 = datetime.now(timezone.utc)
+    pipeline_logs: list[dict[str, Any]] = []
     latest_month, club_map, card_by_id, coach_by_club, card_by_league_name = load_latest_cards_context()
     historical_club_maps, historical_coach_maps = load_historical_monthly_ratings(
         club_map, card_by_id, coach_by_club
@@ -885,13 +895,19 @@ def build_match_hub(refresh: bool = False) -> None:
         now_bj = datetime.now(BJ_TZ)
         all_yms, live_yms = active_season_yyyymm_list(now_bj)
         print(f"[MatchHub] Refreshing Top-5 League standings & active scoreboards ({sorted(live_yms)})...")
+        api_t0 = datetime.now(timezone.utc)
+        st_ok, st_fail = 0, 0
+        sb_ok, sb_fail = 0, 0
+        cup_ok, cup_fail = 0, 0
         for lg in LEAGUES:
             lid = lg["id"]
             # 1. Refresh official league standings & qualification zones
             try:
                 st_url = f"https://site.api.espn.com/apis/v2/sports/soccer/{lid}/standings"
                 fetch_cached(st_url, f"espn/{lid}_standings.json", refresh=True)
+                st_ok += 1
             except Exception as err:
+                st_fail += 1
                 print(f"  [WARN] Standings refresh warning for {lid}: {err}")
 
             # 2. Refresh active window scoreboards; ensure earlier season months exist in cache
@@ -900,7 +916,9 @@ def build_match_hub(refresh: bool = False) -> None:
                 try:
                     url = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{lid}/scoreboard?dates={ym}"
                     fetch_cached(url, f"espn/scoreboards/{lid}_{ym}.json", refresh=should_force)
+                    sb_ok += 1
                 except Exception as err:
+                    sb_fail += 1
                     print(f"  [WARN] Scoreboard fetch warning for {lid} {ym}: {err}")
 
         # 3. Refresh European & Domestic Cup scoreboards for cross-competition fatigue & rotation tracking
@@ -912,8 +930,35 @@ def build_match_hub(refresh: bool = False) -> None:
                 try:
                     url = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/scoreboard?dates={ym}"
                     fetch_cached(url, f"espn/cups/{slug}_{ym}.json", refresh=should_force)
+                    cup_ok += 1
                 except Exception as err:
+                    cup_fail += 1
                     print(f"  [WARN] Cup scoreboard warning for {slug} {ym}: {err}")
+
+        api_dur_ms = int((datetime.now(timezone.utc) - api_t0).total_seconds() * 1000)
+        tot_fail = st_fail + sb_fail + cup_fail
+        pipeline_logs.append(
+            make_log_entry(
+                category="api_fetch",
+                level="warn" if tot_fail > 0 else "success",
+                source="ESPN 五大联赛赛程、积分榜与欧战杯赛接口",
+                action="MATCH_HUB_ESPN_REFRESH",
+                title=f"管线增量拉取 ESPN 五大联赛与 9 项杯赛数据（失败 {tot_fail} 项）" if tot_fail else "管线增量拉取 ESPN 五大联赛与 9 项杯赛数据完成",
+                summary=f"积分榜成功 {st_ok}/{st_ok + st_fail} · 联赛月度赛程成功 {sb_ok}/{sb_ok + sb_fail} · 欧战/国内杯赛赛程成功 {cup_ok}/{cup_ok + cup_fail}（刷新窗口 {','.join(sorted(live_yms))}）",
+                league_id="all",
+                league_name="五大联赛",
+                endpoint="https://site.api.espn.com/apis/site/v2/sports/soccer/{league}/scoreboard & standings",
+                http_status=200 if (st_ok + sb_ok) > 0 else 502,
+                duration_ms=api_dur_ms,
+                record_count=st_ok + sb_ok + cup_ok,
+                details={
+                    "standings": {"ok": st_ok, "fail": st_fail},
+                    "scoreboards": {"ok": sb_ok, "fail": sb_fail},
+                    "cups": {"ok": cup_ok, "fail": cup_fail},
+                    "liveMonths": sorted(live_yms),
+                },
+            )
+        )
 
     standings_info = load_standings_zones()
 
@@ -1617,9 +1662,75 @@ def build_match_hub(refresh: bool = False) -> None:
             cards_by_club[c_obj["clubId"]].append(c_obj)
 
     # Fetch ESPN official confirmed lineups for imminent pre-match (<=3.5h) & live matches before AI calibration
+    lineup_t0 = datetime.now(timezone.utc)
     lineup_cnt = fetch_official_lineups_for_imminent_matches(final_matches, cards_by_club, refresh=refresh)
+    lineup_dur_ms = int((datetime.now(timezone.utc) - lineup_t0).total_seconds() * 1000)
     if lineup_cnt > 0:
         print(f"[MatchHub] Attached official ESPN confirmed starting XIs for {lineup_cnt} imminent/live matches.")
+
+    confirmed_lineup_matches = [m for m in final_matches if m.get("officialLineups")]
+    for m in confirmed_lineup_matches:
+        lu = m["officialLineups"]
+        h_lu = lu.get("home") or {}
+        a_lu = lu.get("away") or {}
+        phase = (
+            "confirmed"
+            if h_lu.get("confirmed") and a_lu.get("confirmed")
+            else "partial"
+            if h_lu.get("confirmed") or a_lu.get("confirmed")
+            else "awaiting_sheet"
+        )
+        m_label = f"{m.get('homeNameZh', '')} vs {m.get('awayNameZh', '')}"
+        rot_alert = None
+        if h_lu.get("rotationLevel") == "heavy" or a_lu.get("rotationLevel") == "heavy":
+            rot_alert = "主力大幅轮换预警"
+        elif h_lu.get("rotationLevel") == "minor" or a_lu.get("rotationLevel") == "minor":
+            rot_alert = "局部轮换调整"
+        pipeline_logs.append(
+            make_log_entry(
+                category="prematch_lineup",
+                level="warn" if rot_alert == "主力大幅轮换预警" else ("success" if phase == "confirmed" else "info"),
+                source="管线临场官方首发探测 (ESPN Summary)",
+                action="PIPELINE_OFFICIAL_XI_CONFIRMED" if phase == "confirmed" else "PIPELINE_OFFICIAL_XI_PARTIAL",
+                title=f"{m_label} 管线同步到赛前官方首发",
+                summary=f"主队：{h_lu.get('summaryZh', '')} ｜ 客队：{a_lu.get('summaryZh', '')}",
+                league_id=m.get("leagueId"),
+                league_name=m.get("leagueName"),
+                match_id=m.get("id"),
+                match_label=m_label,
+                lineup_phase=phase,
+                home_formation=h_lu.get("formation"),
+                away_formation=a_lu.get("formation"),
+                rotation_alert=rot_alert,
+                details={
+                    "homeAvgOvr": h_lu.get("confirmedAvgOvr"),
+                    "homeOvrDrop": h_lu.get("ovrDrop"),
+                    "homeRotated": h_lu.get("rotatedCoreNames"),
+                    "awayAvgOvr": a_lu.get("confirmedAvgOvr"),
+                    "awayOvrDrop": a_lu.get("ovrDrop"),
+                    "awayRotated": a_lu.get("rotatedCoreNames"),
+                },
+            )
+        )
+    pipeline_logs.append(
+        make_log_entry(
+            category="prematch_lineup",
+            level="success" if lineup_cnt > 0 else "info",
+            source="管线临场官方首发扫描器",
+            action="PIPELINE_LINEUP_SWEEP",
+            title=f"管线赛前官方首发巡检完成（确认 {lineup_cnt} 场）",
+            summary=(
+                f"本次管线更新扫描赛前 3.5 小时内及进行中赛事，已挂载官方首发 {lineup_cnt} 场。"
+                if lineup_cnt > 0
+                else "本次管线更新时暂无进入赛前 3.5 小时首发公布窗口的比赛。"
+            ),
+            league_id="all",
+            league_name="五大联赛",
+            lineup_phase="confirmed" if lineup_cnt > 0 else "far_pre",
+            duration_ms=lineup_dur_ms,
+            record_count=lineup_cnt,
+        )
+    )
 
     # Closed-Loop Post-Match AI Comparison, Root-Cause Summarization & Experience Feedback Calibration
     ai_review_summary = run_closed_loop_review_and_calibration(
@@ -1630,6 +1741,71 @@ def build_match_hub(refresh: bool = False) -> None:
         output_dir=OUTPUT_DIR,
         historical_club_maps=historical_club_maps,
     )
+
+    # Log AI batch calibration summary + top modified/lineup-adjusted upcoming matches
+    pipeline_logs.append(
+        make_log_entry(
+            category="ai_prediction",
+            level="success",
+            source="AI 经验反哺与泊松校准引擎",
+            action="AI_BATCH_CALIBRATION",
+            title=f"全量赛前 AI 预测更新完成 · 校准待赛 {ai_review_summary.get('upcomingCalibratedCount', 0)} 场（改写推荐 {ai_review_summary.get('upcomingModifiedPicksCount', 0)} 场）",
+            summary=f"历史复盘 {ai_review_summary.get('totalReviewed', 0)} 场（含实盘冻结 {ai_review_summary.get('frozenReviewed', 0)} 场）；错误率 {ai_review_summary.get('baselineErrorRatePct', 0)}% → {ai_review_summary.get('calibratedErrorRatePct', 0)}%。{ai_review_summary.get('topLessonSummary', '')}",
+            league_id="all",
+            league_name="五大联赛",
+            prediction_stage="pipeline",
+            record_count=int(ai_review_summary.get("upcomingCalibratedCount", 0)),
+            delta_summary=f"错误率 {ai_review_summary.get('baselineErrorRatePct', 0)}%→{ai_review_summary.get('calibratedErrorRatePct', 0)}% · 改写 {ai_review_summary.get('upcomingModifiedPicksCount', 0)} 场",
+            details=dict(ai_review_summary),
+        )
+    )
+    notable_upcoming = [
+        m
+        for m in final_matches
+        if m.get("status") == "pre"
+        and (
+            (m.get("prediction") or {}).get("lineupAdjusted")
+            or (
+                (m.get("prediction") or {}).get("baselinePickCode")
+                and (m.get("prediction") or {}).get("baselinePickCode")
+                != (m.get("prediction") or {}).get("pickCode")
+            )
+        )
+    ]
+    notable_upcoming.sort(key=lambda m: (not bool((m.get("prediction") or {}).get("lineupAdjusted")), m.get("kickoffUtc") or ""))
+    for m in notable_upcoming[:18]:
+        pred = m.get("prediction") or {}
+        m_label = f"{m.get('homeNameZh', '')} vs {m.get('awayNameZh', '')}"
+        is_lu_adj = bool(pred.get("lineupAdjusted"))
+        applied = pred.get("appliedExperiences") or []
+        pipeline_logs.append(
+            make_log_entry(
+                category="ai_prediction",
+                level="warn",
+                source="AI 官方首发校准引擎" if is_lu_adj else "AI 经验校准规则引擎",
+                action="AI_OFFICIAL_LINEUP_ADJUSTED" if is_lu_adj else "AI_PICK_MODIFIED",
+                title=f"{m_label} {'结合官方首发更新 AI 预测' if is_lu_adj else '赛前 AI 预测方向经经验库修正'}",
+                summary=f"由基线【{pred.get('baselinePickLabel', pred.get('baselinePickCode', ''))}】调整为【{pred.get('pickLabel', '')}】；{'；'.join(applied[:2]) if applied else pred.get('insight', '')[:90]}",
+                timestamp=pred.get("predictedAt") or now_utc_iso(),
+                log_id=stable_log_id("pl_ai", f"{m.get('id')}|{pred.get('predictedAt') or run_started_iso}|{pred.get('pickCode')}"),
+                league_id=m.get("leagueId"),
+                league_name=m.get("leagueName"),
+                match_id=m.get("id"),
+                match_label=m_label,
+                prediction_stage=pred.get("predictionStage") or ("official_lineup" if is_lu_adj else "pipeline"),
+                pick_before=str(pred.get("baselinePickLabel") or pred.get("baselinePickCode") or ""),
+                pick_after=str(pred.get("pickLabel") or ""),
+                prob_summary=f"主 {pred.get('homeWinProb')}% / 平 {pred.get('drawProb')}% / 客 {pred.get('awayWinProb')}%",
+                delta_summary=f"xG {pred.get('homeXg')} : {pred.get('awayXg')} · 信心 {pred.get('confidence')}%",
+                details={
+                    "issueCode": m.get("issueCode"),
+                    "dateBj": m.get("dateBj"),
+                    "timeBj": m.get("timeBj"),
+                    "appliedExperiences": applied,
+                    "riskTags": pred.get("riskTags") or [],
+                },
+            )
+        )
 
     # Third pass: build 5-League Deep Database Hubs (Standings Total/Home/Away, Season Leaders, Handicap/OU/Goals Stats)
     league_hubs: dict[str, Any] = {}
@@ -2122,6 +2298,45 @@ def build_match_hub(refresh: bool = False) -> None:
     print(
         f"[MatchHub] Wrote {out_file} ({size_kb:.1f} KB) | "
         f"Total: {hub_payload['totalMatches']} (Completed: {hub_payload['completedCount']}, Upcoming: {hub_payload['upcomingCount']})"
+    )
+
+    run_finished_iso = now_utc_iso()
+    run_dur_ms = int((datetime.now(timezone.utc) - run_t0).total_seconds() * 1000)
+    if not refresh:
+        pipeline_logs.append(
+            make_log_entry(
+                category="api_fetch",
+                level="info",
+                source="ESPN 本地缓存与赛程装配引擎",
+                action="MATCH_HUB_CACHE_BUILD",
+                title=f"从本地缓存重建五大联赛赛事与盘口库（{hub_payload['totalMatches']} 场）",
+                summary=f"完场 {hub_payload['completedCount']} 场 / 待赛 {hub_payload['upcomingCount']} 场，未触发外部刷新（--refresh 未开启）",
+                league_id="all",
+                league_name="五大联赛",
+                cache_hit=True,
+                duration_ms=run_dur_ms,
+                record_count=hub_payload["totalMatches"],
+            )
+        )
+    append_system_logs(
+        output_dir=OUTPUT_DIR,
+        new_entries=pipeline_logs,
+        run_summary=make_pipeline_run(
+            pipeline="match_hub",
+            started_at=run_started_iso,
+            finished_at=run_finished_iso,
+            duration_ms=run_dur_ms,
+            status="success",
+            summary=f"同步 {hub_payload['totalMatches']} 场赛事（待赛 {hub_payload['upcomingCount']} / 完场 {hub_payload['completedCount']}），AI 校准 {ai_review_summary.get('upcomingCalibratedCount', 0)} 场（改写 {ai_review_summary.get('upcomingModifiedPicksCount', 0)} 场）",
+            counts={
+                "totalMatches": hub_payload["totalMatches"],
+                "upcomingCount": hub_payload["upcomingCount"],
+                "completedCount": hub_payload["completedCount"],
+                "lineupConfirmed": lineup_cnt,
+                "upcomingCalibrated": int(ai_review_summary.get("upcomingCalibratedCount", 0)),
+                "modifiedPicks": int(ai_review_summary.get("upcomingModifiedPicksCount", 0)),
+            },
+        ),
     )
 
 

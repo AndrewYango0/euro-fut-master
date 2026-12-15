@@ -13,6 +13,7 @@ import {
   SimOutcomeCode,
   TeamOfficialLineup,
 } from '../types/football';
+import { logApiFetch, logPrematchLineup } from './systemLogService';
 
 const TOP5_LEAGUE_IDS: LeagueId[] = ['eng.1', 'esp.1', 'ita.1', 'ger.1', 'fra.1'];
 
@@ -168,6 +169,19 @@ export async function fetchLiveEspnUpdatesForDates(
   const scoreChangedIds = new Set<string>();
   let anySuccess = false;
   let liveCount = 0;
+  let oddsUpdatedCount = 0;
+  let successReqCount = 0;
+  let failedReqCount = 0;
+  const batchStart = performance.now();
+  const reqBreakdown: {
+    leagueId: LeagueId;
+    ymd: string;
+    ok: boolean;
+    status: number | null;
+    durationMs: number;
+    events: number;
+    error?: string;
+  }[] = [];
 
   const tasks: Promise<void>[] = [];
   for (const lid of TOP5_LEAGUE_IDS) {
@@ -176,14 +190,38 @@ export async function fetchLiveEspnUpdatesForDates(
         (async () => {
           const controller = new AbortController();
           const timer = window.setTimeout(() => controller.abort(), 7000);
+          const reqStart = performance.now();
+          const url = `https://site.api.espn.com/apis/site/v2/sports/soccer/${lid}/scoreboard?dates=${ymd}`;
           try {
-            const url = `https://site.api.espn.com/apis/site/v2/sports/soccer/${lid}/scoreboard?dates=${ymd}`;
             const res = await fetch(url, { signal: controller.signal });
-            if (!res.ok) return;
+            const reqDur = Math.round(performance.now() - reqStart);
+            if (!res.ok) {
+              failedReqCount++;
+              reqBreakdown.push({
+                leagueId: lid,
+                ymd,
+                ok: false,
+                status: res.status,
+                durationMs: reqDur,
+                events: 0,
+                error: `HTTP ${res.status}`,
+              });
+              return;
+            }
             const data = await res.json();
             anySuccess = true;
+            successReqCount++;
+            const evList = Array.isArray(data?.events) ? data.events : [];
+            reqBreakdown.push({
+              leagueId: lid,
+              ymd,
+              ok: true,
+              status: res.status,
+              durationMs: reqDur,
+              events: evList.length,
+            });
 
-            for (const ev of data?.events || []) {
+            for (const ev of evList) {
               const id = String(ev?.id || '');
               if (!id) continue;
               const comp = ev?.competitions?.[0];
@@ -403,13 +441,23 @@ export async function fetchLiveEspnUpdatesForDates(
                       prev.odds.asian.closeLine
                     ),
                   };
+                  oddsUpdatedCount++;
                 }
               }
 
               updatedMatches.set(id, patch);
             }
-          } catch {
-            // Graceful fallback on network/sandbox/CORS failure
+          } catch (err) {
+            failedReqCount++;
+            reqBreakdown.push({
+              leagueId: lid,
+              ymd,
+              ok: false,
+              status: null,
+              durationMs: Math.round(performance.now() - reqStart),
+              events: 0,
+              error: err instanceof Error ? err.message : '网络异常或超时',
+            });
           } finally {
             window.clearTimeout(timer);
           }
@@ -419,6 +467,36 @@ export async function fetchLiveEspnUpdatesForDates(
   }
 
   await Promise.all(tasks);
+
+  const totalDurMs = Math.round(performance.now() - batchStart);
+  const totalReq = successReqCount + failedReqCount;
+  logApiFetch({
+    level: !anySuccess ? 'error' : failedReqCount > 0 ? 'warn' : 'success',
+    source: 'ESPN 即时比分与赔率接口',
+    action: 'LIVE_SCOREBOARD_SYNC',
+    title: anySuccess
+      ? `五大联赛即时比分拉取完成（更新 ${updatedMatches.size} 场 · 进行中 ${liveCount} 场）`
+      : '五大联赛即时比分拉取失败（网络受限或超时）',
+    summary: `请求 ${totalReq} 组联赛日期（成功 ${successReqCount} / 失败 ${failedReqCount}），覆盖日期 ${uniqueYmd.join('、')}；比分变动 ${scoreChangedIds.size} 场，即盘欧赔同步 ${oddsUpdatedCount} 场。`,
+    leagueId: 'all',
+    leagueName: '五大联赛',
+    endpoint: `https://site.api.espn.com/apis/site/v2/sports/soccer/{league}/scoreboard?dates=${uniqueYmd.join(',')}`,
+    httpStatus: anySuccess ? 200 : reqBreakdown.find((r) => r.status)?.status ?? null,
+    durationMs: totalDurMs,
+    recordCount: updatedMatches.size,
+    details: {
+      dates: uniqueYmd,
+      successReqCount,
+      failedReqCount,
+      updatedMatchCount: updatedMatches.size,
+      liveCount,
+      scoreChangedCount: scoreChangedIds.size,
+      oddsUpdatedCount,
+      breakdown: reqBreakdown,
+    },
+    dedupeKey: `espn_scoreboard_${uniqueYmd.join('_')}`,
+    dedupeWindowMs: 2500,
+  });
 
   return {
     updatedMatches,
@@ -578,15 +656,56 @@ export async function fetchOfficialLineupForMatch(
 ): Promise<{ lineups: MatchOfficialLineups | null; error?: string }> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), 9000);
+  const t0 = performance.now();
+  const url = `https://site.api.espn.com/apis/site/v2/sports/soccer/${match.leagueId}/summary?event=${match.id}`;
+  const matchLabel = `${match.homeNameZh} vs ${match.awayNameZh}`;
   try {
-    const url = `https://site.api.espn.com/apis/site/v2/sports/soccer/${match.leagueId}/summary?event=${match.id}`;
     const res = await fetch(url, { signal: controller.signal });
+    const dur = Math.round(performance.now() - t0);
     if (!res.ok) {
+      logApiFetch({
+        level: 'error',
+        source: 'ESPN 赛事首发详情接口',
+        action: 'ESPN_SUMMARY_FAILED',
+        title: `拉取 ${matchLabel} 官方首发接口失败`,
+        summary: `ESPN 接口返回 HTTP ${res.status}`,
+        leagueId: match.leagueId,
+        matchId: match.id,
+        matchLabel,
+        endpoint: url,
+        httpStatus: res.status,
+        durationMs: dur,
+      });
       return { lineups: null, error: `ESPN 接口返回 HTTP ${res.status}` };
     }
     const data = await res.json();
     const rosters: any[] = Array.isArray(data?.rosters) ? data.rosters : [];
+    logApiFetch({
+      level: rosters.length >= 2 ? 'success' : 'info',
+      source: 'ESPN 赛事首发详情接口',
+      action: 'ESPN_SUMMARY_FETCHED',
+      title: `拉取 ${matchLabel} 赛事 Summary 数据`,
+      summary: rosters.length >= 2 ? `返回 ${rosters.length} 支球队大名单节点` : '暂未返回官方首发名单节点',
+      leagueId: match.leagueId,
+      matchId: match.id,
+      matchLabel,
+      endpoint: url,
+      httpStatus: res.status,
+      durationMs: dur,
+      recordCount: rosters.length,
+    });
     if (rosters.length < 2) {
+      logPrematchLineup({
+        level: 'info',
+        source: '官方首发手动探测',
+        action: 'LINEUP_AWAITING_SHEET',
+        title: `${matchLabel} 官方首发暂未公布`,
+        summary: 'ESPN 暂未发布本场官方首发名单（通常赛前 45~60 分钟公布）',
+        leagueId: match.leagueId,
+        matchId: match.id,
+        matchLabel,
+        lineupPhase: 'awaiting_sheet',
+      });
       return { lineups: null, error: 'ESPN 暂未发布本场官方首发名单（通常赛前 45~60 分钟公布）' };
     }
     const hNode = rosters.find((r) => r?.homeAway === 'home') || rosters[0];
@@ -596,6 +715,26 @@ export async function fetchOfficialLineupForMatch(
     const away = buildTeamOfficialLineupClient(aNode, awaySquad);
     const nowStr = new Date().toLocaleTimeString('zh-CN', { hour12: false });
 
+    const phase =
+      home.confirmed && away.confirmed
+        ? 'confirmed'
+        : home.confirmed || away.confirmed
+        ? 'partial'
+        : 'awaiting_sheet';
+    logPrematchLineup({
+      level: phase === 'confirmed' ? 'success' : 'info',
+      source: '官方首发手动探测',
+      action: phase === 'confirmed' ? 'LINEUP_CONFIRMED' : phase === 'partial' ? 'LINEUP_PARTIAL' : 'LINEUP_AWAITING_SHEET',
+      title: `${matchLabel} ${phase === 'confirmed' ? '双方官方首发已确认' : phase === 'partial' ? '单边官方首发已确认' : '等待首发名单'}`,
+      summary: `主队：${home.summaryZh}；客队：${away.summaryZh}`,
+      leagueId: match.leagueId,
+      matchId: match.id,
+      matchLabel,
+      lineupPhase: phase,
+      homeFormation: home.formation,
+      awayFormation: away.formation,
+    });
+
     return {
       lineups: {
         fetchedAt: nowStr,
@@ -604,7 +743,19 @@ export async function fetchOfficialLineupForMatch(
         away,
       },
     };
-  } catch {
+  } catch (err) {
+    logApiFetch({
+      level: 'error',
+      source: 'ESPN 赛事首发详情接口',
+      action: 'ESPN_SUMMARY_ERROR',
+      title: `拉取 ${matchLabel} 官方首发超时或异常`,
+      summary: err instanceof Error ? err.message : '拉取官方首发超时或网络受限',
+      leagueId: match.leagueId,
+      matchId: match.id,
+      matchLabel,
+      endpoint: url,
+      durationMs: Math.round(performance.now() - t0),
+    });
     return { lineups: null, error: '拉取官方首发超时或网络受限，请稍后重试' };
   } finally {
     window.clearTimeout(timer);

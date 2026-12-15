@@ -187,6 +187,7 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
         clubs,
         cards,
         forceProbe,
+        trigger: forceProbe ? 'manual_probe' : 'modal_open',
       });
       if (!cancelled) {
         setOfficialSnapshot(snap);
@@ -213,6 +214,7 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
       clubs,
       cards,
       forceProbe: true,
+      trigger: 'manual_probe',
     });
     setOfficialSnapshot(snap);
     const badge = buildLineupBadgeFromSnapshot(snap);

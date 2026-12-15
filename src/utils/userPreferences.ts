@@ -7,6 +7,9 @@ import type {
   SavedSimSlip,
   SimMatchSelection,
   SimOutcomeCode,
+  SystemLogCategory,
+  SystemLogLevel,
+  SystemLogOrigin,
   UserMatchReviewNote,
 } from '../types/football';
 
@@ -26,7 +29,8 @@ export type ActiveTab =
   | 'trends'
   | 'formations'
   | 'tactics'
-  | 'pk';
+  | 'pk'
+  | 'logs';
 
 export type MatchCenterStatusScope = 'focus' | 'pre' | 'in' | 'post' | 'pinned';
 export type OddsViewMode = 'euro' | 'asian' | 'ou';
@@ -41,6 +45,10 @@ export type ReviewSnapshotScope = 'all' | 'frozen_only';
 export type TeamFormationsViewMode = 'cards' | 'table' | 'grouped';
 export type TeamFormationsSortBy = 'rank' | 'stability' | 'ovr' | 'winRate' | 'rotation';
 export type TeamFormationsBacklineFilter = 'all' | '4后卫体系' | '3中卫体系' | '5后卫体系';
+export type LogCenterSubTab = 'all' | SystemLogCategory;
+export type LogCenterLevelFilter = 'all' | SystemLogLevel;
+export type LogCenterOriginFilter = 'all' | SystemLogOrigin;
+export type LogCenterTimeRange = 'all' | '1h' | '24h' | '7d';
 export type ImportMode = 'merge' | 'replace';
 
 export interface MatchCenterPrefs {
@@ -95,6 +103,14 @@ export interface TeamFormationsPrefs {
   onlyFavorites: boolean;
 }
 
+export interface LogCenterPrefs {
+  subTab: LogCenterSubTab;
+  levelFilter: LogCenterLevelFilter;
+  originFilter: LogCenterOriginFilter;
+  leagueFilter: 'all' | LeagueId;
+  timeRange: LogCenterTimeRange;
+}
+
 export interface UserPreferencesState {
   themeMode: ThemeMode;
   pinnedMatchIds: string[];
@@ -118,6 +134,7 @@ export interface UserPreferencesState {
   teamFormations: TeamFormationsPrefs;
   leagueDb: LeagueDbPrefs;
   reviewCenter: ReviewCenterPrefs;
+  logCenter: LogCenterPrefs;
   updatedAt: number;
 }
 
@@ -156,7 +173,12 @@ const VALID_TABS = new Set<string>([
   'formations',
   'tactics',
   'pk',
+  'logs',
 ]);
+const VALID_LOG_SUBTABS = new Set<string>(['all', 'ai_prediction', 'api_fetch', 'prematch_lineup']);
+const VALID_LOG_LEVELS = new Set<string>(['all', 'info', 'success', 'warn', 'error']);
+const VALID_LOG_ORIGINS = new Set<string>(['all', 'runtime', 'pipeline']);
+const VALID_LOG_TIME_RANGES = new Set<string>(['all', '1h', '24h', '7d']);
 const VALID_FORMATION_VIEWS = new Set<string>(['cards', 'table', 'grouped']);
 const VALID_FORMATION_SORTS = new Set<string>(['rank', 'stability', 'ovr', 'winRate', 'rotation']);
 const VALID_BACKLINES = new Set<string>(['all', '4后卫体系', '3中卫体系', '5后卫体系']);
@@ -237,6 +259,13 @@ export const DEFAULT_PREFS: UserPreferencesState = {
     discrepancyFilter: 'all',
     causeFilter: 'all',
     snapshotScope: 'all',
+  },
+  logCenter: {
+    subTab: 'all',
+    levelFilter: 'all',
+    originFilter: 'all',
+    leagueFilter: 'all',
+    timeRange: 'all',
   },
   updatedAt: 0,
 };
@@ -442,6 +471,9 @@ export function sanitizePrefs(raw: unknown): UserPreferencesState {
   const rawRev = (p.reviewCenter && typeof p.reviewCenter === 'object'
     ? p.reviewCenter
     : {}) as Record<string, unknown>;
+  const rawLog = (p.logCenter && typeof p.logCenter === 'object'
+    ? p.logCenter
+    : {}) as Record<string, unknown>;
 
   const rawActiveLeagues = Array.isArray(rawMc.activeLeagues)
     ? rawMc.activeLeagues.filter(isLeagueId)
@@ -599,6 +631,28 @@ export function sanitizePrefs(raw: unknown): UserPreferencesState {
           : 'all',
       snapshotScope: rawRev.snapshotScope === 'frozen_only' ? 'frozen_only' : 'all',
     },
+    logCenter: {
+      subTab:
+        typeof rawLog.subTab === 'string' && VALID_LOG_SUBTABS.has(rawLog.subTab)
+          ? (rawLog.subTab as LogCenterSubTab)
+          : 'all',
+      levelFilter:
+        typeof rawLog.levelFilter === 'string' && VALID_LOG_LEVELS.has(rawLog.levelFilter)
+          ? (rawLog.levelFilter as LogCenterLevelFilter)
+          : 'all',
+      originFilter:
+        typeof rawLog.originFilter === 'string' && VALID_LOG_ORIGINS.has(rawLog.originFilter)
+          ? (rawLog.originFilter as LogCenterOriginFilter)
+          : 'all',
+      leagueFilter:
+        rawLog.leagueFilter === 'all' || isLeagueId(rawLog.leagueFilter)
+          ? rawLog.leagueFilter
+          : 'all',
+      timeRange:
+        typeof rawLog.timeRange === 'string' && VALID_LOG_TIME_RANGES.has(rawLog.timeRange)
+          ? (rawLog.timeRange as LogCenterTimeRange)
+          : 'all',
+    },
     updatedAt: typeof p.updatedAt === 'number' && Number.isFinite(p.updatedAt) ? p.updatedAt : 0,
   };
 }
@@ -753,6 +807,7 @@ export function mergePreferences(
     teamFormations: primary.teamFormations,
     leagueDb: primary.leagueDb,
     reviewCenter: primary.reviewCenter,
+    logCenter: primary.logCenter,
     updatedAt: Math.max(local.updatedAt, incoming.updatedAt, Date.now()),
   };
 }
@@ -1113,6 +1168,16 @@ export function useUserPreferences() {
     [mutateLocal]
   );
 
+  const updateLogCenterPrefs = useCallback(
+    (patch: Partial<LogCenterPrefs>) => {
+      mutateLocal((prev) => ({
+        ...prev,
+        logCenter: { ...prev.logCenter, ...patch },
+      }));
+    },
+    [mutateLocal]
+  );
+
   const upsertLiveReviews = useCallback(
     (records: MatchReviewRecord[]) => {
       if (records.length === 0) return;
@@ -1258,6 +1323,7 @@ export function useUserPreferences() {
     updateTeamFormationsPrefs,
     updateLeagueDbPrefs,
     updateReviewCenterPrefs,
+    updateLogCenterPrefs,
     upsertLiveReviews,
     saveMatchReviewNote,
     deleteMatchReviewNote,
