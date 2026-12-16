@@ -51,8 +51,10 @@ interface CachedRawEntry {
   /** True once the T<=15m final pre-kickoff pull has succeeded; halts further pre-match polling */
   finalPreKickoffLocked: boolean;
   finalLockedAt: string | null;
-  /** Epoch ms when official XI last recalibrated pre-match AI win-rate (never overwritten post-match) */
+  /** Epoch ms when official XI last recalibrated pre-match AI win-rate (never overwritten post-kickoff) */
   recalibratedAtMs?: number;
+  /** Frozen pre-kickoff official-XI recalibrated prediction (strictly locked before kickoff; never mutated in-play/post-match) */
+  frozenRecalibratedPrediction?: RecalibratedPredictionResult | null;
   /** True once post-match summary with final sub minutes has been archived */
   postMatchArchived?: boolean;
 }
@@ -415,9 +417,14 @@ async function fetchRawEspnMatchRosters(
       networkOk: true,
       initialHomeStarterIds,
       initialAwayStarterIds,
-      finalPreKickoffLocked: isAtOrPastFinalCutoff,
-      finalLockedAt: isAtOrPastFinalCutoff ? prev?.finalLockedAt || nowLabel : null,
+      finalPreKickoffLocked: isBeforeKickoff
+        ? isAtOrPastFinalCutoff
+        : Boolean(prev?.finalPreKickoffLocked),
+      finalLockedAt: isBeforeKickoff && isAtOrPastFinalCutoff
+        ? prev?.finalLockedAt || nowLabel
+        : prev?.finalLockedAt || null,
       recalibratedAtMs,
+      frozenRecalibratedPrediction: prev?.frozenRecalibratedPrediction,
       postMatchArchived: match.status === 'post',
     };
     persistCachedEntry(match.id, entry);
@@ -1405,15 +1412,41 @@ export async function loadOfficialMatchLineupSnapshot(params: {
     }),
   ];
 
-  const recalibratedPrediction = recalculatePredictionFromOfficial(match, homeTeam, awayTeam);
-  const effectiveRecalibratedMs =
-    typeof raw.recalibratedAtMs === 'number' && Number.isFinite(raw.recalibratedAtMs)
-      ? raw.recalibratedAtMs
-      : !raw.postMatchArchived &&
-        match.status !== 'post' &&
-        (homeTeam.isOfficial || awayTeam.isOfficial)
-      ? raw.fetchedAtMs
-      : null;
+  const kickoffMs = Date.parse(match.kickoffUtc);
+  const isStrictlyBeforeKickoff =
+    match.status === 'pre' && (!Number.isFinite(kickoffMs) || Date.now() < kickoffMs);
+  const hasValidPreKickoffRecalTs =
+    typeof raw.recalibratedAtMs === 'number' &&
+    Number.isFinite(raw.recalibratedAtMs) &&
+    (!Number.isFinite(kickoffMs) || raw.recalibratedAtMs < kickoffMs);
+
+  // HARD PRE-KICKOFF LOCK INVARIANT:
+  // Once kickoff arrives (`!isStrictlyBeforeKickoff`), NEVER recalculate or mutate pre-match AI win-rate!
+  // Only return a previously frozen pre-kickoff recalibration if it was genuinely captured before kickoff.
+  let recalibratedPrediction: RecalibratedPredictionResult | null = null;
+  if (isStrictlyBeforeKickoff) {
+    if (
+      raw.finalPreKickoffLocked &&
+      !fromNetwork &&
+      raw.frozenRecalibratedPrediction !== undefined
+    ) {
+      recalibratedPrediction = raw.frozenRecalibratedPrediction ?? null;
+    } else {
+      recalibratedPrediction = recalculatePredictionFromOfficial(match, homeTeam, awayTeam);
+      if (raw.frozenRecalibratedPrediction !== recalibratedPrediction) {
+        raw.frozenRecalibratedPrediction = recalibratedPrediction;
+        persistCachedEntry(match.id, raw);
+      }
+    }
+  } else if (hasValidPreKickoffRecalTs && raw.frozenRecalibratedPrediction) {
+    recalibratedPrediction = raw.frozenRecalibratedPrediction;
+  }
+
+  const effectiveRecalibratedMs = hasValidPreKickoffRecalTs
+    ? raw.recalibratedAtMs!
+    : isStrictlyBeforeKickoff && (homeTeam.isOfficial || awayTeam.isOfficial) && raw.fetchedAtMs < kickoffMs
+    ? raw.fetchedAtMs
+    : null;
 
   // Record structured Pre-Match Lineup Confirmation & Live AI Prediction Recalibration logs
   if (fromNetwork) {
@@ -1546,7 +1579,7 @@ export async function loadOfficialMatchLineupSnapshot(params: {
       dedupeWindowMs: 4000,
     });
 
-    if (recalibratedPrediction && match.status !== 'post') {
+    if (recalibratedPrediction && isStrictlyBeforeKickoff) {
       const base = match.prediction;
       const dH = Number((recalibratedPrediction.homeWinProb - base.homeWinProb).toFixed(1));
       const dD = Number((recalibratedPrediction.drawProb - base.drawProb).toFixed(1));

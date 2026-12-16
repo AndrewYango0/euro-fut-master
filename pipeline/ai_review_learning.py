@@ -35,6 +35,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from deep_match_factors import (
+    evaluate_league_table_stakes,
+    evaluate_tactical_matchup,
+    fetch_kickoff_stadium_weather,
+    load_coach_style_map,
+    load_historical_match_formations,
+    resolve_club_expected_formation,
+)
+
 RESULT_LABELS: dict[str, str] = {
     "3": "主胜",
     "1": "平局",
@@ -109,6 +118,11 @@ ERROR_CAUSE_CATALOG: dict[str, dict[str, str]] = {
         "label": "逆市场指数冷热陷阱（伪价值博弈）",
         "category": "指数背离",
         "ruleTemplate": "当模型胜率大幅高于市场隐含概率但临场欧指持续抬升时，引入市场先验锚定，抑制伪价值推荐。",
+    },
+    "tactical_lowblock_counter": {
+        "label": "阵型体系相克（传控攻坚受阻于低位铁桶防反）",
+        "category": "战术克制",
+        "ruleTemplate": "传控强队面对5后卫/3中卫低位防反铁桶阵时，收敛总进球预期并抬高单选与稳胆防平门槛。",
     },
 }
 
@@ -887,16 +901,23 @@ def calibrate_prediction_with_experience(
     away_players: list[dict[str, Any]],
     use_live_context: bool = False,
     frozen_pred_override: dict[str, Any] | None = None,
+    causal_league_table: dict[str, dict[str, int]] | None = None,
+    coach_style_map: dict[str, dict[str, str]] | None = None,
+    h2h_records: list[dict[str, Any]] | None = None,
+    weather_cache_dir: Path | None = None,
+    allow_weather_network: bool = False,
 ) -> dict[str, Any]:
     """
     Produces an experience-calibrated MatchPrediction using ONLY lessons learned strictly prior
-    to this matchday (plus live injury/conflict & sportsbook calibration on upcoming matches).
+    to this matchday (plus live injury/conflict, tactical matchup, xSOT quality, league stakes,
+    kickoff weather & sportsbook calibration on upcoming matches).
     """
     applied_lessons: list[str] = []
     risk_tags: list[str] = []
 
-    # 1. League & Team Symmetric Goal Pace Calibration (fixes O/U 2.5 & league scoring tempo bias)
+    # 1. League & Team Goal Pace + Regularized League Home-Advantage Bias Calibration
     prior_g = 50.0
+    prior_ha = 85.0
     lg_n = int(league_mem.get("n", 0))
     lg_pace = clamp_float(
         (float(league_mem.get("tot_g", 0.0)) + prior_g * 2.86)
@@ -904,6 +925,16 @@ def calibrate_prediction_with_experience(
         0.92,
         1.14,
     )
+    lg_ha_tilt = 0.0
+    if lg_n >= 28 and float(league_mem.get("tot_hxg", 0.0)) > 0.0 and float(league_mem.get("tot_axg", 0.0)) > 0.0:
+        h_ratio = (float(league_mem.get("tot_hg", 0.0)) + prior_ha * 1.58) / (
+            float(league_mem.get("tot_hxg", 0.0)) + prior_ha * 1.58
+        )
+        a_ratio = (float(league_mem.get("tot_ag", 0.0)) + prior_ha * 1.28) / (
+            float(league_mem.get("tot_axg", 0.0)) + prior_ha * 1.28
+        )
+        lg_ha_tilt = clamp_float((h_ratio - a_ratio) * 0.22, -0.024, 0.024)
+
     h_pace_res = float(home_mem.get("goal_pace_res", 0.0))
     a_pace_res = float(away_mem.get("goal_pace_res", 0.0))
     team_pace = 1.0 + clamp_float((h_pace_res + a_pace_res) * 0.02, -0.05, 0.06)
@@ -916,20 +947,123 @@ def calibrate_prediction_with_experience(
         )
         risk_tags.append("联赛大球节奏" if lg_pace > 1.0 else "联赛小球节奏")
 
-    # 2. Structural 1X2 Tilt (Strong Away Class Correction + Team Paper-vs-Reality Residual + Schedule/Intel)
+    # 2. Structural 1X2 Tilt (Strong Away Class + Team Residual + Venue Split + xSOT Quality + Tactical + Stakes + H2H)
     h_ovr = float(home_club.get("avgSquadOvr") or 78.0)
     a_ovr = float(away_club.get("avgSquadOvr") or 78.0)
 
     away_giant_tilt = 0.0
-    if a_ovr - h_ovr > 2.5:
-        away_giant_tilt = -clamp_float((a_ovr - h_ovr - 2.5) * 0.007, 0.0, 0.025)
+    if a_ovr - h_ovr > 2.2:
+        away_giant_tilt = -clamp_float((a_ovr - h_ovr - 2.2) * 0.0075, 0.0, 0.028)
         applied_lessons.append(
-            f"客队纸面实力显著领先({a_ovr:.1f} vs {h_ovr:.1f})：应用温和「强队客战去主场泡沫」修正"
+            f"客队纸面实力显著领先({a_ovr:.1f} vs {h_ovr:.1f})：应用「强队客战去主场泡沫」修正"
         )
 
     h_perf = float(home_mem.get("pts_vs_exp", 0.0))
     a_perf = float(away_mem.get("pts_vs_exp", 0.0))
-    team_perf_tilt = clamp_float((h_perf - a_perf) * 0.025, -0.04, 0.04)
+    team_perf_tilt = clamp_float((h_perf - a_perf) * 0.024, -0.038, 0.038)
+
+    # 2b. Venue-Specific Home Fortress vs Away Toughness Split (requires >= 4 venue games to prevent early noise)
+    h_home_n = int(home_mem.get("home_n", 0))
+    a_away_n = int(away_mem.get("away_n", 0))
+    h_home_res = float(home_mem.get("home_pts_res", 0.0)) if h_home_n >= 4 else 0.0
+    a_away_res = float(away_mem.get("away_pts_res", 0.0)) if a_away_n >= 4 else 0.0
+    h_home_win_rate = int(home_mem.get("home_wins", 0)) / max(1, h_home_n) if h_home_n > 0 else 0.45
+    a_away_unbeaten_rate = (
+        (int(away_mem.get("away_wins", 0)) + int(away_mem.get("away_draws", 0))) / max(1, a_away_n)
+        if a_away_n > 0
+        else 0.50
+    )
+    venue_split_tilt = clamp_float((h_home_res - a_away_res) * 0.018, -0.024, 0.024)
+    h_weak_home = h_home_n >= 5 and h_home_win_rate <= 0.22 and h_home_res <= -0.18
+    a_tough_away = a_away_n >= 5 and a_away_unbeaten_rate >= 0.75 and a_away_res >= 0.16
+    if h_weak_home:
+        risk_tags.append(f"{match['homeNameZh']}主场抢分偏弱")
+    if a_tough_away:
+        risk_tags.append(f"{match['awayNameZh']}客战不败韧性")
+
+    # 2c. Rolling Shot-on-Target (xSOT) Underlying Dominance & Finishing Luck Regression (requires >= 5 games)
+    h_sot_dom = float(home_mem.get("sot_dom_ewma", 0.0))
+    a_sot_dom = float(away_mem.get("sot_dom_ewma", 0.0))
+    h_sot_luck = float(home_mem.get("sot_luck_ewma", 0.0))
+    a_sot_luck = float(away_mem.get("sot_luck_ewma", 0.0))
+    xsot_tilt = 0.0
+    if int(home_mem.get("n", 0)) >= 5 and int(away_mem.get("n", 0)) >= 5:
+        xsot_tilt = clamp_float(
+            (h_sot_dom - a_sot_dom) * 0.016 - (h_sot_luck - a_sot_luck) * 0.006,
+            -0.024,
+            0.024,
+        )
+        if abs(h_sot_dom - a_sot_dom) >= 0.42:
+            dom_team = match["homeNameZh"] if h_sot_dom > a_sot_dom else match["awayNameZh"]
+            applied_lessons.append(
+                f"底层射正压制(xSOT)校准：{dom_team}近期场均射正净胜效率显著占优"
+            )
+
+    # 2d. Tactical Formation & Coach Style Matchup Matrix
+    c_styles = coach_style_map or {}
+    h_cmeta = c_styles.get(match["homeNameZh"]) or {}
+    a_cmeta = c_styles.get(match["awayNameZh"]) or {}
+    official_lu_pre = (match.get("officialLineups") or {}) if use_live_context else {}
+    h_exp_fm = resolve_club_expected_formation(home_mem, home_club, h_cmeta, official_lu_pre.get("home"))
+    a_exp_fm = resolve_club_expected_formation(away_mem, away_club, a_cmeta, official_lu_pre.get("away"))
+    tac_res = evaluate_tactical_matchup(
+        home_formation=h_exp_fm,
+        home_style=h_cmeta.get("tacticalStyle", ""),
+        away_formation=a_exp_fm,
+        away_style=a_cmeta.get("tacticalStyle", ""),
+        h_ovr=h_ovr,
+        a_ovr=a_ovr,
+    )
+    if tac_res["tag"]:
+        risk_tags.append(str(tac_res["tag"]))
+        applied_lessons.append(str(tac_res["summaryZh"]))
+
+    # 2e. Causal League Table Stakes & Motivation Asymmetry
+    stakes_res = (
+        evaluate_league_table_stakes(
+            league_id=match["leagueId"],
+            home_cid=match["homeClubId"],
+            away_cid=match["awayClubId"],
+            causal_table=causal_league_table,
+        )
+        if causal_league_table
+        else {"tilt": 0.0, "homeStakeZh": "常规轮次", "awayStakeZh": "常规轮次", "summaryZh": None, "tag": None}
+    )
+    if stakes_res["tag"] and stakes_res["summaryZh"]:
+        risk_tags.append(str(stakes_res["tag"]))
+        applied_lessons.append(str(stakes_res["summaryZh"]))
+
+    # 2f. Prior Head-to-Head (H2H) Direct Matchup Memory (strictly prior meetings)
+    h2h_tilt = 0.0
+    if h2h_records:
+        h_h2h_pts = 0.0
+        for rec in h2h_records[-3:]:
+            if rec["winnerCid"] == match["homeClubId"]:
+                h_h2h_pts += 1.0
+            elif rec["winnerCid"] == match["awayClubId"]:
+                h_h2h_pts -= 1.0
+        h2h_tilt = clamp_float((h_h2h_pts / len(h2h_records[-3:])) * 0.014, -0.016, 0.016)
+
+    # 2g. Kickoff Stadium Weather Forecast (Open-Meteo, upcoming pre-kickoff matches only)
+    weather_meta: dict[str, Any] | None = None
+    weather_pace_mult = 1.0
+    weather_tilt = 0.0
+    if use_live_context and weather_cache_dir is not None:
+        weather_meta = fetch_kickoff_stadium_weather(
+            match=match,
+            cache_dir=weather_cache_dir,
+            allow_network=allow_weather_network,
+        )
+        if weather_meta and weather_meta.get("impactZh"):
+            weather_pace_mult = float(weather_meta.get("paceMult") or 1.0)
+            poss_pen = float(weather_meta.get("possessionPenalty") or 0.0)
+            if poss_pen < 0:
+                if tac_res["homePostureZh"] == "位置战高压传控" and tac_res["awayPostureZh"] != "位置战高压传控":
+                    weather_tilt = poss_pen
+                elif tac_res["awayPostureZh"] == "位置战高压传控" and tac_res["homePostureZh"] != "位置战高压传控":
+                    weather_tilt = -poss_pen
+            risk_tags.append(f"球场{weather_meta['conditionZh']}")
+            applied_lessons.append(f"比赛日球场气象：{weather_meta['impactZh']}")
 
     if int(home_mem.get("n", 0)) >= 5 and h_perf <= -0.22:
         risk_tags.append(f"{match['homeNameZh']}纸面高估预警")
@@ -1034,21 +1168,36 @@ def calibrate_prediction_with_experience(
         if (h_intel_adj <= -0.03 or a_intel_adj <= -0.03) and not lineup_adjusted:
             risk_tags.append("核心伤停折损")
 
-    tot_tilt = clamp_float(away_giant_tilt + team_perf_tilt + look_tilt, -0.075, 0.075)
+    tot_tilt = clamp_float(
+        lg_ha_tilt
+        + away_giant_tilt
+        + team_perf_tilt
+        + venue_split_tilt
+        + xsot_tilt
+        + float(tac_res["tilt"]) * 0.75
+        + float(stakes_res["tilt"]) * 0.75
+        + h2h_tilt * 0.75
+        + weather_tilt
+        + look_tilt,
+        -0.082,
+        0.082,
+    )
+    tac_pace = 0.978 if (tac_res["homeFormation"].startswith("5-") or tac_res["awayFormation"].startswith("5-")) else 1.0
+    eff_pace = clamp_float(pace * tac_pace * weather_pace_mult, 0.89, 1.17)
 
     cal_h_xg = round(
-        clamp_float(float(baseline_pred["homeXg"]) * pace * math.exp(tot_tilt + h_intel_adj), 0.45, 3.55),
+        clamp_float(float(baseline_pred["homeXg"]) * eff_pace * math.exp(tot_tilt + h_intel_adj), 0.45, 3.55),
         2,
     )
     cal_a_xg = round(
-        clamp_float(float(baseline_pred["awayXg"]) * pace * math.exp(-tot_tilt + a_intel_adj), 0.35, 3.20),
+        clamp_float(float(baseline_pred["awayXg"]) * eff_pace * math.exp(-tot_tilt + a_intel_adj), 0.35, 3.20),
         2,
     )
 
-    # 3. League Draw Propensity Calibration
+    # 3. League Draw Propensity + Tactical Stalemate Friction Calibration
     obs_dr = (float(league_mem.get("draws", 0.0)) + 35.0 * 0.24) / (lg_n + 35.0)
     prd_dr = (float(league_mem.get("pred_dr", 0.0)) + 35.0 * 0.245) / (lg_n + 35.0)
-    dr_scale = clamp_float(obs_dr / max(0.18, prd_dr), 0.91, 1.16)
+    dr_scale = clamp_float((obs_dr / max(0.18, prd_dr)) + float(tac_res["drawNudge"]) * 0.55, 0.91, 1.17)
 
     probs = compute_calibrated_bivariate_probs(cal_h_xg, cal_a_xg, rho=-0.065, draw_scale=dr_scale)
     hw_p = probs["homeWinProb"]
@@ -1118,17 +1267,35 @@ def calibrate_prediction_with_experience(
     h_draw_high = int(home_mem.get("n", 0)) >= 4 and (int(home_mem.get("draw_cnt", 0)) / h_n >= 0.32)
     a_draw_high = int(away_mem.get("n", 0)) >= 4 and (int(away_mem.get("draw_cnt", 0)) / a_n >= 0.32)
 
+    h_card_high = int(home_mem.get("n", 0)) >= 5 and (
+        int(home_mem.get("red_cards", 0)) >= 2
+        or (int(home_mem.get("yellow_cards", 0)) / h_n) >= 2.65
+    )
+    a_card_high = int(away_mem.get("n", 0)) >= 5 and (
+        int(away_mem.get("red_cards", 0)) >= 2
+        or (int(away_mem.get("yellow_cards", 0)) / a_n) >= 2.65
+    )
+    if h_card_high or a_card_high:
+        c_team = match["homeNameZh"] if h_card_high else match["awayNameZh"]
+        risk_tags.append(f"{c_team}纪律吃牌波动")
+
     h_trap = (
         (1.5 if h_wasteful >= 1 else 0.0)
         + (1.5 if h_draw_high else 0.0)
         + (2.5 if fade_side == "home" else 0.0)
         + (2.0 if h_heavy_rotation else 0.0)
+        + float(tac_res["trapHome"]) * 0.65
+        + (1.4 if h_weak_home else 0.0)
+        + (1.0 if a_tough_away else 0.0)
+        + (0.8 if h_card_high else 0.0)
     )
     a_trap = (
         (1.5 if a_wasteful >= 1 else 0.0)
         + (1.5 if a_draw_high else 0.0)
         + (2.5 if fade_side == "away" else 0.0)
         + (2.0 if a_heavy_rotation else 0.0)
+        + float(tac_res["trapAway"]) * 0.65
+        + (0.8 if a_card_high else 0.0)
     )
     lg_dr_guard = 2.0 if obs_dr >= 0.26 else 0.0
 
@@ -1138,8 +1305,18 @@ def calibrate_prediction_with_experience(
     if obs_dr >= 0.265 or h_draw_high or a_draw_high:
         risk_tags.append("平局分流预警")
 
-    hw_thresh = clamp_float(53.0 + lg_dr_guard + h_trap, 52.0, 60.0)
-    aw_thresh = clamp_float(48.5 + lg_dr_guard + a_trap, 47.5, 56.0)
+    hw_thresh = clamp_float(53.4 + lg_dr_guard + h_trap, 52.5, 60.5)
+    aw_thresh = clamp_float(48.8 + lg_dr_guard + a_trap, 47.8, 56.5)
+
+    # Smart tie-break for double-chance (3/1 vs 1/0): only flip razor-thin home edge when away class + underlying form strongly lead
+    prefer_away_dc = (
+        aw_p > hw_p + 1.0
+        or (
+            aw_p >= hw_p - 0.9
+            and a_ovr >= h_ovr + 1.8
+            and (a_tough_away or h_weak_home or (a_sot_dom - h_sot_dom >= 0.32))
+        )
+    )
 
     if hw_p >= max(dr_p, aw_p) and hw_p >= hw_thresh:
         pick_code = "3"
@@ -1149,7 +1326,7 @@ def calibrate_prediction_with_experience(
         pick_code = "0"
         pick_label = "客胜"
         confidence = clamp_float(round(aw_p + (a_ovr - h_ovr) * 0.75), 51, 91)
-    elif aw_p > hw_p + 1.0:
+    elif prefer_away_dc:
         pick_code = "1/0"
         pick_label = "客不败"
         confidence = clamp_float(round((aw_p + dr_p) * 0.83), 56, 87)
@@ -1249,25 +1426,32 @@ def calibrate_prediction_with_experience(
             )
         applied_lessons.insert(0, pick_change_msg)
 
-    # 5. Stricter Banker & Market-Trap Filtered Value Edge
+    # 5. Stricter Banker & Market-Trap Filtered Value Edge (incorporating low-block friction, xSOT & away toughness)
     h_bk_fail = int(home_mem.get("banker_fail_cnt", 0))
     a_bk_fail = int(away_mem.get("banker_fail_cnt", 0))
+    h_bk_min = 65.5 if (h_bk_fail >= 1 or float(tac_res["trapHome"]) >= 1.4 or a_tough_away) else 63.8
+    a_bk_min = 61.5 if (a_bk_fail >= 1 or float(tac_res["trapAway"]) >= 1.2) else 59.5
     is_banker = (
         (
             pick_code == "3"
-            and hw_p >= (65.0 if h_bk_fail >= 1 else 62.5)
+            and hw_p >= h_bk_min
+            and dr_p <= 22.8
             and h_intel_adj > -0.06
             and fade_side != "home"
             and not h_heavy_rotation
             and not h_euro_fatigue
+            and not h_weak_home
+            and h_sot_dom >= -0.12
         )
         or (
             pick_code == "0"
-            and aw_p >= (61.0 if a_bk_fail >= 1 else 58.5)
+            and aw_p >= a_bk_min
+            and dr_p <= 23.2
             and a_intel_adj > -0.06
             and fade_side != "away"
             and not a_heavy_rotation
             and not a_euro_fatigue
+            and a_sot_dom >= -0.12
         )
     )
     if baseline_pred.get("isBanker") and not is_banker:
@@ -1323,6 +1507,32 @@ def calibrate_prediction_with_experience(
         "riskTags": list(dict.fromkeys(risk_tags))[:5],
         "marketWeightUsed": market_weight_used,
         "lineupAdjusted": lineup_adjusted,
+        "deepFactors": {
+            "homeFormation": tac_res["homeFormation"],
+            "awayFormation": tac_res["awayFormation"],
+            "homePostureZh": tac_res["homePostureZh"],
+            "awayPostureZh": tac_res["awayPostureZh"],
+            "tacticalSummaryZh": tac_res["summaryZh"],
+            "tacticalTag": tac_res["tag"],
+            "homeVenueWinPct": round(h_home_win_rate * 100.0, 1) if h_home_n > 0 else None,
+            "awayVenueUnbeatenPct": round(a_away_unbeaten_rate * 100.0, 1) if a_away_n > 0 else None,
+            "homeSotDominance": round(h_sot_dom, 2),
+            "awaySotDominance": round(a_sot_dom, 2),
+            "homeStakeZh": stakes_res["homeStakeZh"],
+            "awayStakeZh": stakes_res["awayStakeZh"],
+            "stakesSummaryZh": stakes_res["summaryZh"],
+            "weather": (
+                {
+                    "tempC": weather_meta["tempC"],
+                    "precipMm": weather_meta["precipMm"],
+                    "windKmh": weather_meta["windKmh"],
+                    "conditionZh": weather_meta["conditionZh"],
+                    "impactZh": weather_meta["impactZh"],
+                }
+                if weather_meta
+                else None
+            ),
+        },
     }
     if correction_reason:
         result_pred["correctionReason"] = correction_reason
@@ -1590,7 +1800,13 @@ def evaluate_completed_match_vs_ai(
                     0.70,
                 )
 
-        # 8. Schedule fatigue or next-match lookahead
+        # 7b. Tactical low-block frustration (possession favorite stifled by low-block counter/draw)
+        if fav_poss >= 56.0 and fav_goals <= 1 and opp_shots <= 10 and fav_rc == 0:
+            add_cause(
+                "tactical_lowblock_counter",
+                f"{fav_name}控球率达 {fav_poss:.0f}% 主导进攻，但受制于{opp_name}紧凑低位防反体系（对手仅 {opp_shots} 射门即拿分），阵地战破密防效率受限。",
+                0.75,
+            )
         sc = match.get("scheduleContext") or {}
         fav_rest = sc.get("homeRestDays") if fav_side == "home" else sc.get("awayRestDays")
         fav_next_gap = sc.get("homeNextGapDays") if fav_side == "home" else sc.get("awayNextGapDays")
@@ -1786,6 +2002,8 @@ def run_closed_loop_review_and_calibration(
     leagues_meta: list[dict[str, Any]],
     output_dir: Path,
     historical_club_maps: dict[str, dict[str, Any]] | None = None,
+    weather_cache_dir: Path | None = None,
+    allow_weather_network: bool = False,
 ) -> dict[str, Any]:
     """
     Executes the full closed-loop AI evaluation & calibration pipeline:
@@ -1820,6 +2038,10 @@ def run_closed_loop_review_and_calibration(
             "n": 0,
             "tot_g": 0.0,
             "tot_xg": 0.0,
+            "tot_hg": 0.0,
+            "tot_hxg": 0.0,
+            "tot_ag": 0.0,
+            "tot_axg": 0.0,
             "draws": 0,
             "pred_dr": 0.0,
             "base_err": 0,
@@ -1838,15 +2060,31 @@ def run_closed_loop_review_and_calibration(
             "wasteful_cnt": 0,
             "banker_fail_cnt": 0,
             "red_cards": 0,
+            "yellow_cards": 0,
             "goal_pace_res": 0.0,
             "pts_vs_exp": 0.0,
             "home_n": 0,
             "home_wins": 0,
+            "home_draws": 0,
+            "home_pts_res": 0.0,
             "away_n": 0,
             "away_wins": 0,
+            "away_draws": 0,
+            "away_pts_res": 0.0,
+            "sot_dom_ewma": 0.0,
+            "sot_luck_ewma": 0.0,
+            "formation_counter": Counter(),
             "cause_counter": Counter(),
         }
     )
+
+    # Strictly causal chronological league tables & H2H records (updated ONLY after each matchday!)
+    causal_tables: dict[str, dict[str, dict[str, int]]] = defaultdict(
+        lambda: defaultdict(lambda: {"played": 0, "pts": 0, "gd": 0, "gf": 0})
+    )
+    h2h_mem: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    hist_formations = load_historical_match_formations(output_dir)
+    coach_style_map = load_coach_style_map(output_dir.parent.parent)
 
     all_reviews: list[dict[str, Any]] = []
     daily_summaries: list[dict[str, Any]] = []
@@ -1930,6 +2168,7 @@ def run_closed_loop_review_and_calibration(
                         m["odds"] = snap["odds"]
 
             # Compute walk-forward experience-calibrated pre-match prediction using ONLY prior matchdays & prior month OVR
+            pair_key = (min(h_cid, a_cid), max(h_cid, a_cid))
             cal_pred = calibrate_prediction_with_experience(
                 match=m,
                 baseline_pred=baseline_pred,
@@ -1942,6 +2181,9 @@ def run_closed_loop_review_and_calibration(
                 home_players=cards_by_club.get(h_cid, []),
                 away_players=cards_by_club.get(a_cid, []),
                 use_live_context=False,
+                causal_league_table=causal_tables[lid],
+                coach_style_map=coach_style_map,
+                h2h_records=h2h_mem.get(pair_key),
             )
 
             snap_pred = snap.get("prediction") if isinstance(snap, dict) else None
@@ -2159,6 +2401,10 @@ def run_closed_loop_review_and_calibration(
             lm["n"] += 1
             lm["tot_g"] += hs + as_
             lm["tot_xg"] += float(bp["homeXg"]) + float(bp["awayXg"])
+            lm["tot_hg"] += hs
+            lm["tot_hxg"] += float(bp["homeXg"])
+            lm["tot_ag"] += as_
+            lm["tot_axg"] += float(bp["awayXg"])
             if rc == "1":
                 lm["draws"] += 1
             lm["pred_dr"] += float(bp["drawProb"]) / 100.0
@@ -2176,6 +2422,8 @@ def run_closed_loop_review_and_calibration(
             elif rc == "1":
                 hm["draw_cnt"] += 1
                 am["draw_cnt"] += 1
+                hm["home_draws"] += 1
+                am["away_draws"] += 1
 
             if rev["comparison"]["primaryHit"]:
                 hm["hits"] += 1
@@ -2189,6 +2437,8 @@ def run_closed_loop_review_and_calibration(
 
             hm["red_cards"] += int(m.get("homeRedCards", 0))
             am["red_cards"] += int(m.get("awayRedCards", 0))
+            hm["yellow_cards"] += int(m.get("homeYellowCards", 0))
+            am["yellow_cards"] += int(m.get("awayYellowCards", 0))
 
             tot_res = clamp_float((hs + as_) - (float(bp["homeXg"]) + float(bp["awayXg"])), -2.0, 2.5)
             hm["goal_pace_res"] = 0.88 * hm["goal_pace_res"] + 0.12 * tot_res
@@ -2201,6 +2451,54 @@ def run_closed_loop_review_and_calibration(
             h_e = (float(bp["homeWinProb"]) + 0.5 * float(bp["drawProb"])) / 100.0
             hm["pts_vs_exp"] = (1.0 - lr) * hm["pts_vs_exp"] + lr * (h_s - h_e)
             am["pts_vs_exp"] = (1.0 - lr) * am["pts_vs_exp"] + lr * ((1.0 - h_s) - (1.0 - h_e))
+
+            # Venue-specific Home vs Away residual EWMA
+            v_lr = 0.06 if has_rc else 0.14
+            hm["home_pts_res"] = (1.0 - v_lr) * hm["home_pts_res"] + v_lr * (h_s - h_e)
+            am["away_pts_res"] = (1.0 - v_lr) * am["away_pts_res"] + v_lr * ((1.0 - h_s) - (1.0 - h_e))
+
+            # Rolling Shot-on-Target (xSOT) dominance & finishing luck EWMA
+            sot_pair = rev["actual"].get("shotsOnTarget") or [3, 3]
+            h_sot_v = float(sot_pair[0])
+            a_sot_v = float(sot_pair[1])
+            sot_lr = 0.05 if has_rc else 0.14
+            net_sot = clamp_float((h_sot_v - a_sot_v) / 5.0, -1.0, 1.0)
+            hm["sot_dom_ewma"] = (1.0 - sot_lr) * hm["sot_dom_ewma"] + sot_lr * net_sot
+            am["sot_dom_ewma"] = (1.0 - sot_lr) * am["sot_dom_ewma"] - sot_lr * net_sot
+            hm["sot_luck_ewma"] = 0.88 * hm["sot_luck_ewma"] + 0.12 * clamp_float(hs - (0.31 * h_sot_v + 0.20), -1.8, 2.2)
+            am["sot_luck_ewma"] = 0.88 * am["sot_luck_ewma"] + 0.12 * clamp_float(as_ - (0.31 * a_sot_v + 0.15), -1.8, 2.2)
+
+            # Causal formation archive, league table & H2H memory updates (strictly AFTER matchday!)
+            fm_entry = hist_formations.get(m["id"])
+            if fm_entry:
+                if fm_entry.get("home"):
+                    hm["formation_counter"][fm_entry["home"]] += 1
+                if fm_entry.get("away"):
+                    am["formation_counter"][fm_entry["away"]] += 1
+
+            ct_h = causal_tables[lid][h_cid]
+            ct_a = causal_tables[lid][a_cid]
+            ct_h["played"] += 1
+            ct_a["played"] += 1
+            ct_h["gf"] += hs
+            ct_a["gf"] += as_
+            ct_h["gd"] += hs - as_
+            ct_a["gd"] += as_ - hs
+            if hs > as_:
+                ct_h["pts"] += 3
+            elif hs < as_:
+                ct_a["pts"] += 3
+            else:
+                ct_h["pts"] += 1
+                ct_a["pts"] += 1
+
+            pair_key_upd = (min(h_cid, a_cid), max(h_cid, a_cid))
+            h2h_mem[pair_key_upd].append(
+                {
+                    "winnerCid": h_cid if hs > as_ else (a_cid if as_ > hs else None),
+                    "dateBj": m["dateBj"],
+                }
+            )
 
             shots = rev["actual"]["shots"]
             if shots[0] >= shots[1] + 5 and hs <= 1 and rc != "3":
@@ -2251,6 +2549,10 @@ def run_closed_loop_review_and_calibration(
         a_club = club_map.get(a_cid) or {"id": a_cid, "nameZh": m["awayNameZh"], "avgSquadOvr": 78}
 
         baseline_pred = dict(m["prediction"])
+        pair_key = (min(h_cid, a_cid), max(h_cid, a_cid))
+        dt_ko = parse_iso_utc(m.get("kickoffUtc"))
+        is_before_kickoff = dt_ko is not None and now_utc < dt_ko
+
         cal_pred = calibrate_prediction_with_experience(
             match=m,
             baseline_pred=baseline_pred,
@@ -2263,12 +2565,15 @@ def run_closed_loop_review_and_calibration(
             home_players=cards_by_club.get(h_cid, []),
             away_players=cards_by_club.get(a_cid, []),
             use_live_context=True,
+            causal_league_table=causal_tables[lid],
+            coach_style_map=coach_style_map,
+            h2h_records=h2h_mem.get(pair_key),
+            weather_cache_dir=weather_cache_dir if (m["status"] == "pre" and is_before_kickoff) else None,
+            allow_weather_network=bool(allow_weather_network and m["status"] == "pre" and is_before_kickoff),
         )
 
         # Hard Pre-Kickoff Time Gate: NEVER create or overwrite a prematch snapshot after kickoff,
         # even if local cached scoreboard files still report status == 'pre'!
-        dt_ko = parse_iso_utc(m.get("kickoffUtc"))
-        is_before_kickoff = dt_ko is not None and now_utc < dt_ko
 
         existing_snap = saved_snapshots.get(mid)
         existing_snap_pred = existing_snap.get("prediction") if isinstance(existing_snap, dict) else None
@@ -2326,8 +2631,12 @@ def run_closed_loop_review_and_calibration(
             frozen_pred["predictionStage"] = (
                 "official_lineup" if frozen_pred.get("lineupAdjusted") else "frozen_prematch"
             )
-            if isinstance(existing_snap, dict) and existing_snap.get("officialLineups") and not m.get("officialLineups"):
-                m["officialLineups"] = existing_snap["officialLineups"]
+            if isinstance(existing_snap, dict):
+                if existing_snap.get("officialLineups") and not m.get("officialLineups"):
+                    m["officialLineups"] = existing_snap["officialLineups"]
+                snap_odds_dict = existing_snap.get("odds")
+                if isinstance(snap_odds_dict, dict) and snap_odds_dict.get("source") == "espn_sportsbook":
+                    m["odds"] = snap_odds_dict
             if (
                 frozen_pred.get("baselinePickCode")
                 and frozen_pred.get("baselinePickCode") != frozen_pred.get("pickCode")
@@ -2545,6 +2854,7 @@ def run_closed_loop_review_and_calibration(
     cal_ou_acc = round(wf["cal_ou_hit"] / tot_n * 100.0, 2)
     base_bk_err = round(wf["base_banker_err"] / max(1, wf["base_banker_n"]) * 100.0, 2)
     cal_bk_err = round(wf["cal_banker_err"] / max(1, wf["cal_banker_n"]) * 100.0, 2)
+    bt_err_rate = round(bt_err / max(1, bt_total) * 100.0, 2) if bt_total > 0 else cal_err_rate
 
     global_rules = [
         {
@@ -2586,8 +2896,15 @@ def run_closed_loop_review_and_calibration(
             "id": "rule_live_injury_market_anchor",
             "title": "赛前实时主力伤停、更衣室风波与市场指数融合",
             "triggerCondition": "待赛场次存在核心主力伤停、将帅失和情报，或临场欧指赔率显著异动",
-            "action": "按健康首发11人重算有效xG，融合16%国际体育指数先验并拦截逆势伪价值冷门",
+            "action": "按健康首发11人重算有效xG，融合国际体育指数先验并拦截逆势伪价值冷门",
             "impactSummary": f"已对当前 {upcoming_calibrated_count} 场待赛完成经验注入（主动纠偏 {upcoming_modified_picks} 场高危方向）",
+        },
+        {
+            "id": "rule_deep_tactical_xsot_stakes",
+            "title": "五维深层因子校准（阵型相克 / 主客分项 / 底层xSOT / 积分战意 / 球场天气）",
+            "triggerCondition": "传控遇5后卫低位铁桶、主客场龙虫反差明显、近期射正支配率(xSOT)与比分背离、争冠保级战意剪刀差或雨雪强风天气",
+            "action": "因果滚动注入阵型冷平摩擦、底层射正质量回归与战意修正（开赛前严格锁定快照，开赛后零触碰）",
+            "impactSummary": f"滚动回测错误率压降至 {bt_err_rate}%，稳胆翻车率降至 {cal_bk_err}%",
         },
     ]
 

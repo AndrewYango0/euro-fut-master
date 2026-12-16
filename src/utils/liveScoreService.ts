@@ -407,9 +407,13 @@ export async function fetchLiveEspnUpdatesForDates(
                 );
               }
 
-              // Live Euro Odds update (including open->close drift signals) if provided
+              // Live Euro Odds update (STRICTLY pre-kickoff only: once kickoff arrives or state !== 'pre',
+              // closing pre-match odds & pre-match AI predictions are permanently locked!)
               const rawOdds = comp?.odds?.[0];
-              if (rawOdds && prev) {
+              const prevKickoffMs = prev ? Date.parse(prev.kickoffUtc) : NaN;
+              const isStrictlyPreKickoff =
+                state === 'pre' && (!Number.isFinite(prevKickoffMs) || Date.now() < prevKickoffMs);
+              if (rawOdds && prev && isStrictlyPreKickoff) {
                 const ml = rawOdds.moneyline || {};
                 const hc = americanToDec(ml?.home?.close?.odds);
                 const dc =

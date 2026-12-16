@@ -49,7 +49,7 @@ def write_github_output(kv: dict[str, str]) -> None:
 def evaluate_prematch_window(
     hub_file: Path,
     window_before_min: int = 85,
-    window_after_min: int = 10,
+    window_after_min: int = 0,
     final_lock_min: int = 24,
 ) -> tuple[bool, list[dict[str, Any]]]:
     if not hub_file.exists():
@@ -63,13 +63,14 @@ def evaluate_prematch_window(
     actionable: list[dict[str, Any]] = []
     for m in matches:
         status = m.get("status")
-        if status not in ("pre", "in"):
+        # Strict pre-kickoff lock: never schedule pre-match prediction recalibration once kickoff arrives or match starts
+        if status != "pre":
             continue
         ko = parse_iso_utc(m.get("kickoffUtc"))
         if ko is None:
             continue
         mins_to_ko = (ko - now_utc).total_seconds() / 60.0
-        if not (-window_after_min <= mins_to_ko <= window_before_min):
+        if not (max(0.0, -float(window_after_min)) < mins_to_ko <= window_before_min):
             continue
 
         ol = m.get("officialLineups") or {}
@@ -116,7 +117,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Check if any Top-5 League match is in pre-kickoff lineup window")
     parser.add_argument("--hub", type=Path, default=DEFAULT_HUB_FILE, help="Path to public/data/match_hub.json")
     parser.add_argument("--window-before", type=int, default=85, help="Minutes before kickoff to start probing")
-    parser.add_argument("--window-after", type=int, default=10, help="Minutes after kickoff grace window")
+    parser.add_argument("--window-after", type=int, default=0, help="Hard pre-kickoff cutoff (0 = lock strictly at kickoff)")
     parser.add_argument("--force", action="store_true", help="Always output should_sync=true")
     args = parser.parse_args()
 

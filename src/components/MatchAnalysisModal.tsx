@@ -3,6 +3,7 @@ import {
   Activity,
   AlertTriangle,
   BarChart3,
+  Bot,
   BrainCircuit,
   CalendarClock,
   CheckCircle2,
@@ -12,6 +13,7 @@ import {
   GitCompare,
   Loader2,
   Lock,
+  Radio,
   RefreshCw,
   Shield,
   Sparkles,
@@ -49,6 +51,7 @@ import {
   ResolvedPredictionTimeInfo,
 } from '../utils/predictionTime';
 import { humanizeExperienceBullet, resolveMatchCorrectionReason } from '../utils/correctionReason';
+import { InPlaySandboxPanel } from './InPlaySandboxPanel';
 
 interface MatchAnalysisModalProps {
   match: MatchItem | null;
@@ -75,9 +78,10 @@ interface MatchAnalysisModalProps {
   lastPredictionTimeInfo?: ResolvedPredictionTimeInfo | null;
   onLineupBadgeUpdate?: (badge: MatchLineupBadgeInfo) => void;
   teamFormations?: TeamFormationsDataset | null;
+  onAskAgent?: (prompt: string) => void;
 }
 
-type ModalTab = 'lineup' | 'h2h' | 'odds' | 'events' | 'review';
+type ModalTab = 'lineup' | 'inplay_sandbox' | 'h2h' | 'odds' | 'events' | 'review';
 
 function OddsTrendValue({ openVal, closeVal }: { openVal: number; closeVal: number }) {
   const diff = Number((closeVal - openVal).toFixed(2));
@@ -123,6 +127,7 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
   lastPredictionTimeInfo,
   onLineupBadgeUpdate,
   teamFormations,
+  onAskAgent,
 }) => {
   const [activeTab, setActiveTab] = useState<ModalTab>('lineup');
   const [sameVenueOnly, setSameVenueOnly] = useState<boolean>(false);
@@ -139,7 +144,9 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
 
   useEffect(() => {
     if (!match) return;
-    if (activeTab === 'review' && match.status !== 'post') {
+    if (match.status === 'in') {
+      setActiveTab('inplay_sandbox');
+    } else if (activeTab === 'review' && match.status !== 'post') {
       setActiveTab('lineup');
     }
     setNoteInput(userReviewNote?.note || reviewRecord?.rootCauseSummary || '');
@@ -493,6 +500,20 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
             </div>
 
             <div className="flex items-center gap-2">
+              {onAskAgent && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onAskAgent(
+                      `深度剖析 ${match.issueCode} ${match.homeNameZh} vs ${match.awayNameZh} 的五维战术因子、伤停与推荐逻辑`
+                    )
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold cursor-pointer transition-colors"
+                >
+                  <Bot className="w-3.5 h-3.5" />
+                  问 Agent
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => onTogglePin(match.id)}
@@ -622,6 +643,14 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
                     : '11v11 阵容战术对位 (主力推演)',
                   icon: Compass,
                 },
+                {
+                  id: 'inplay_sandbox',
+                  label:
+                    match.status === 'in'
+                      ? `📡 滚球实时推演 (${match.statusLabel})`
+                      : '⚡ 滚球推演 & 战术沙盘',
+                  icon: Radio,
+                },
                 { id: 'h2h', label: '积分交锋 & 近期盘路', icon: Users },
                 { id: 'odds', label: '欧亚大小指数 & AI波胆', icon: TrendingUp },
                 {
@@ -694,8 +723,16 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
               <div className="flex items-start gap-2.5">
                 <Sparkles className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                 <div className="text-xs text-slate-200 leading-relaxed">
-                  <strong className="text-amber-300 mr-1.5">AI 赛前战术锦囊:</strong>
+                  <strong className="text-amber-300 mr-1.5">
+                    {match.status === 'pre' ? 'AI 赛前战术锦囊:' : '🔒 开赛前锁定 AI 预测快照:'}
+                  </strong>
                   {match.prediction.insight}
+                  {match.status !== 'pre' && (
+                    <span className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-extrabold">
+                      <Lock className="w-2.5 h-2.5" />
+                      开赛前已锁定 · 比赛期间绝不修改
+                    </span>
+                  )}
                   {match.prediction.baselinePickCode &&
                     match.prediction.baselinePickCode !== match.prediction.pickCode && (
                       <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/35 text-emerald-300 text-[10px] font-extrabold">
@@ -835,13 +872,46 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
               </div>
             )}
 
-            {/* Live Official Starting XI AI Recalibration Strip */}
+            {/* Deep 5-Factor Tactical, xSOT, Stakes & Weather Readout */}
+            {match.prediction.deepFactors && (
+              <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center gap-2 text-[11px] text-slate-300">
+                <span className="font-extrabold text-sky-300">🧬 五维深层校准:</span>
+                <span className="px-2 py-0.5 rounded bg-slate-950/90 border border-slate-800">
+                  {match.prediction.deepFactors.homeFormation}({match.prediction.deepFactors.homePostureZh}) vs{' '}
+                  {match.prediction.deepFactors.awayFormation}({match.prediction.deepFactors.awayPostureZh})
+                </span>
+                <span className="px-2 py-0.5 rounded bg-slate-950/90 border border-slate-800 font-mono">
+                  射正支配(xSOT): 主{' '}
+                  {(match.prediction.deepFactors.homeSotDominance ?? 0) >= 0 ? '+' : ''}
+                  {match.prediction.deepFactors.homeSotDominance ?? 0} / 客{' '}
+                  {(match.prediction.deepFactors.awaySotDominance ?? 0) >= 0 ? '+' : ''}
+                  {match.prediction.deepFactors.awaySotDominance ?? 0}
+                </span>
+                {(match.prediction.deepFactors.homeStakeZh ||
+                  match.prediction.deepFactors.awayStakeZh) && (
+                  <span className="px-2 py-0.5 rounded bg-slate-950/90 border border-slate-800">
+                    战意: 主[{match.prediction.deepFactors.homeStakeZh}] vs 客[
+                    {match.prediction.deepFactors.awayStakeZh}]
+                  </span>
+                )}
+                {match.prediction.deepFactors.weather && (
+                  <span className="px-2 py-0.5 rounded bg-sky-950/50 border border-sky-500/30 text-sky-200">
+                    气象: {match.prediction.deepFactors.weather.conditionZh}{' '}
+                    {match.prediction.deepFactors.weather.tempC}°C
+                  </span>
+                )}
+              </div>
+            )}
+
+            {/* Live Official Starting XI AI Recalibration Strip (strictly pre-kickoff locked) */}
             {recalibrated && anyOfficialConfirmed && (
               <div className="pt-2.5 border-t border-emerald-500/25 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs">
                 <div className="flex items-start gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                   <div className="text-slate-200 leading-relaxed">
-                    <strong className="text-emerald-300 mr-1.5">⚡ 官方首发实时重算:</strong>
+                    <strong className="text-emerald-300 mr-1.5">
+                      {match.status === 'pre' ? '⚡ 赛前官方首发重算:' : '🔒 赛前官方首发锁定推演:'}
+                    </strong>
                     {recalibrated.adjustmentNote}
                   </div>
                 </div>
@@ -2545,6 +2615,18 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
                 )}
               </div>
             </div>
+          )}
+
+          {/* TAB 1B: Isolated In-Play Dynamic Inference & What-If Tactical Sandbox */}
+          {activeTab === 'inplay_sandbox' && (
+            <InPlaySandboxPanel
+              match={match}
+              homeClub={homeClub}
+              awayClub={awayClub}
+              homeSquad={homeSquad}
+              awaySquad={awaySquad}
+              onAskAgent={onAskAgent}
+            />
           )}
         </div>
       </div>

@@ -76,6 +76,11 @@ export const ERROR_CAUSE_META: Record<
     category: '指数背离',
     ruleTemplate: '当模型胜率大幅高于市场隐含概率但临场欧指持续抬升时，引入市场先验锚定，抑制伪价值推荐。',
   },
+  tactical_lowblock_counter: {
+    label: '阵型体系相克（传控攻坚受阻于低位铁桶防反）',
+    category: '战术克制',
+    ruleTemplate: '传控强队面对5后卫/3中卫低位防反铁桶阵时，收敛总进球预期并抬高单选与稳胆防平门槛。',
+  },
 };
 
 const RESULT_LABELS: Record<SimOutcomeCode, string> = {
@@ -252,6 +257,13 @@ export function buildLiveMatchReviewRecord(
         'finishing_wastefulness',
         `${favName}控球 ${favPoss.toFixed(0)}%、射门 ${favShots}:${oppShots}（射正 ${favSot}:${oppSot}）场面占优，但仅入 ${favGoals} 球，门前把握机会效率失常。`,
         0.88
+      );
+    }
+    if (favPoss >= 56 && favGoals <= 1 && oppShots <= 10 && favRc === 0) {
+      pushCause(
+        'tactical_lowblock_counter',
+        `${favName}控球率达 ${favPoss.toFixed(0)}% 主导场面，但遭遇${oppName}紧凑低位防反铁桶限制（对手仅 ${oppShots} 次射门即拿分），阵地破密防受阻。`,
+        0.75
       );
     }
     const oppPen = match.events.find((e) => e.type === 'penalty' && e.side !== favSide);

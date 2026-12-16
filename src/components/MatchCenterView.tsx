@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   Activity,
   BarChart3,
+  Bot,
   Calculator,
   Calendar,
   CheckSquare,
@@ -10,6 +11,7 @@ import {
   EyeOff,
   Flame,
   Heart,
+  Lock,
   Radio,
   RefreshCw,
   RotateCcw,
@@ -32,6 +34,7 @@ import {
 } from '../types/football';
 import { resolveLastAiPredictionTime } from '../utils/predictionTime';
 import { resolveMatchCorrectionReason } from '../utils/correctionReason';
+import { computeInPlayAnalysis } from '../utils/inPlayEngine';
 import {
   MatchCenterPrefs,
   MatchCenterStatusScope,
@@ -67,6 +70,7 @@ interface MatchCenterViewProps {
   onJumpToClub: (clubId: string) => void;
   onJumpToSimulator: (subTab?: 'ai' | 'slip' | 'calendar') => void;
   onJumpToReview?: () => void;
+  onOpenAgent?: (prompt?: string) => void;
 }
 
 const ALL_LEAGUES: { id: LeagueId; name: string; short: string; badge: string }[] = [
@@ -109,6 +113,7 @@ export const MatchCenterView: React.FC<MatchCenterViewProps> = ({
   onJumpToClub,
   onJumpToSimulator,
   onJumpToReview,
+  onOpenAgent,
 }) => {
   const statusScope = matchCenterPrefs.statusScope;
   const activeLeagues = useMemo(
@@ -493,13 +498,25 @@ export const MatchCenterView: React.FC<MatchCenterViewProps> = ({
                 <strong className="text-white">{hub.completedCount}</strong> 场
               </span>
             )}
-            <button
-              type="button"
-              onClick={() => onJumpToSimulator('slip')}
-              className="text-amber-300 font-bold hover:text-amber-200 cursor-pointer shrink-0"
-            >
-              进入模拟选号台
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              {onOpenAgent && (
+                <button
+                  type="button"
+                  onClick={() => onOpenAgent('本轮最稳的胆码和精选2串1有哪些？')}
+                  className="inline-flex items-center gap-1 text-sky-300 font-bold hover:text-sky-200 cursor-pointer"
+                >
+                  <Bot className="w-3.5 h-3.5" />
+                  问Agent
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onJumpToSimulator('slip')}
+                className="text-amber-300 font-bold hover:text-amber-200 cursor-pointer"
+              >
+                进入模拟选号台
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1137,16 +1154,29 @@ export const MatchCenterView: React.FC<MatchCenterViewProps> = ({
                                 )}
                               </td>
 
-                              {/* AI Win/Draw/Loss Bar & Pick */}
+                              {/* AI Win/Draw/Loss Bar & Pick (Locked Pre-Kickoff + Isolated Live In-Play Indicator) */}
                               <td
                                 onClick={() => onSelectMatch(m)}
                                 className="py-2.5 px-2 cursor-pointer"
                               >
                                 <div className="flex items-center justify-between text-[10px] mb-1 gap-1">
-                                  <span className="font-bold text-amber-300 truncate">
+                                  <span className="font-bold text-amber-300 truncate inline-flex items-center gap-0.5">
+                                    {m.status !== 'pre' && (
+                                      <Lock
+                                        className="w-2.5 h-2.5 text-emerald-400 shrink-0"
+                                        aria-label="开赛前已锁定"
+                                      />
+                                    )}
                                     {m.prediction.pickLabel}
                                   </span>
-                                  {m.status === 'post' && settledCode ? (
+                                  {m.status === 'in' ? (
+                                    <span
+                                      className="px-1 rounded bg-sky-500/20 border border-sky-400/40 text-sky-300 font-extrabold shrink-0"
+                                      title="赛前AI预测已于开赛前锁定不变；点击查看独立滚球实时动态推演"
+                                    >
+                                      赛前已锁
+                                    </span>
+                                  ) : m.status === 'post' && settledCode ? (
                                     m.prediction.pickCode.split('/').includes(settledCode) ? (
                                       <span className="px-1 rounded bg-emerald-500/20 text-emerald-300 font-extrabold shrink-0">
                                         {m.prediction.pickCode.includes('/') ? '✓防中' : '✓命中'}
@@ -1220,6 +1250,22 @@ export const MatchCenterView: React.FC<MatchCenterViewProps> = ({
                                     title={`客胜 ${m.prediction.awayWinProb}%`}
                                   />
                                 </div>
+                                {m.status === 'in' && (() => {
+                                  const liveSnap = computeInPlayAnalysis(m);
+                                  return (
+                                    <div
+                                      className="mt-1 flex items-center justify-between text-[9px] text-sky-300 font-mono leading-tight"
+                                      title={`独立滚球动态胜率（不修改上方赛前锁定预测）：主 ${liveSnap.liveProbs[0]}% / 平 ${liveSnap.liveProbs[1]}% / 客 ${liveSnap.liveProbs[2]}%`}
+                                    >
+                                      <span>
+                                        📡滚球 {liveSnap.liveProbs[0].toFixed(0)}/{liveSnap.liveProbs[1].toFixed(0)}/{liveSnap.liveProbs[2].toFixed(0)}%
+                                      </span>
+                                      {liveSnap.highGoalAlert && (
+                                        <span className="text-rose-300 font-bold">🔥高危</span>
+                                      )}
+                                    </div>
+                                  );
+                                })()}
                               </td>
 
                               {/* Last AI Win-Probability Inference Time */}

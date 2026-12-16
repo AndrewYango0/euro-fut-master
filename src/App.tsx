@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
+  Bot,
   BrainCircuit,
   Calculator,
   Calendar,
@@ -23,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { AiReviewCenterView } from './components/AiReviewCenterView';
+import { AgentCopilotDrawer } from './components/AgentCopilotDrawer';
 import { BackupSyncModal } from './components/BackupSyncModal';
 import { CardDetailModal } from './components/CardDetailModal';
 import { ComparePkView } from './components/ComparePkView';
@@ -110,6 +112,15 @@ export const App: React.FC = () => {
   const [activeCard, setActiveCard] = useState<FutCard | null>(null);
   const [showPipelineModal, setShowPipelineModal] = useState<boolean>(false);
   const [showBackupModal, setShowBackupModal] = useState<boolean>(false);
+  const [showAgentDrawer, setShowAgentDrawer] = useState<boolean>(false);
+  const [agentInitialPrompt, setAgentInitialPrompt] = useState<string | null>(null);
+
+  const openAgentWithPrompt = useCallback((prompt?: string) => {
+    if (prompt && prompt.trim()) {
+      setAgentInitialPrompt(prompt.trim());
+    }
+    setShowAgentDrawer(true);
+  }, []);
 
   const {
     prefs,
@@ -692,6 +703,16 @@ export const App: React.FC = () => {
             <div className="flex items-center gap-1.5 sm:gap-2">
               <button
                 type="button"
+                onClick={() => openAgentWithPrompt()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-300 hover:from-amber-300 hover:to-amber-200 text-slate-950 text-xs font-extrabold shadow-[0_0_16px_rgba(251,191,36,0.3)] transition-all cursor-pointer"
+                title="打开交互式足球大师 Agent 战术与滚球推演副驾"
+              >
+                <Bot className="w-3.5 h-3.5 stroke-[2.4]" />
+                <span>大师 Agent</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={toggleThemeMode}
                 className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 transition-colors cursor-pointer"
                 title={
@@ -970,6 +991,7 @@ export const App: React.FC = () => {
                 onJumpToClub={handleJumpToClub}
                 onJumpToSimulator={handleJumpToSimulator}
                 onJumpToReview={() => setActiveTab('review')}
+                onOpenAgent={openAgentWithPrompt}
               />
             )}
 
@@ -1238,8 +1260,31 @@ export const App: React.FC = () => {
           }
           onLineupBadgeUpdate={handleLineupBadgeUpdate}
           teamFormations={teamFormations}
+          onAskAgent={(prompt) => openAgentWithPrompt(prompt)}
         />
       )}
+
+      {/* Interactive Football Master Agent Copilot & Sandbox Drawer */}
+      <AgentCopilotDrawer
+        open={showAgentDrawer}
+        initialPrompt={agentInitialPrompt}
+        onConsumeInitialPrompt={() => setAgentInitialPrompt(null)}
+        onClose={() => setShowAgentDrawer(false)}
+        dataContext={{
+          hub: mergedHub,
+          clubs: currentDataset?.clubs || [],
+          cards: currentDataset?.cards || [],
+          reviewLedger: mergedReviewLedger,
+          teamFormations,
+          focusedMatch: activeMatch,
+        }}
+        onOpenMatch={(mid) => setActiveMatchId(mid)}
+        onOpenCard={(cid) => {
+          const found = currentDataset?.cards.find((c) => c.id === cid);
+          if (found) setActiveCard(found);
+        }}
+        onSwitchTab={(tab) => setActiveTab(tab)}
+      />
 
       {/* FIFA Card Detail & HD PNG Export Modal (rendered after MatchAnalysisModal so z-index stacks cleanly on top!) */}
       <CardDetailModal

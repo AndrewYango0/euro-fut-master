@@ -303,6 +303,31 @@ export type PredictionStage =
   | 'walk_forward'
   | 'live_recalibrated';
 
+export interface MatchWeatherInfo {
+  tempC: number;
+  precipMm: number;
+  windKmh: number;
+  conditionZh: string;
+  impactZh?: string | null;
+}
+
+export interface MatchDeepFactors {
+  homeFormation: string;
+  awayFormation: string;
+  homePostureZh: string;
+  awayPostureZh: string;
+  tacticalSummaryZh: string;
+  tacticalTag?: string | null;
+  homeVenueWinPct?: number | null;
+  awayVenueUnbeatenPct?: number | null;
+  homeSotDominance?: number;
+  awaySotDominance?: number;
+  homeStakeZh?: string;
+  awayStakeZh?: string;
+  stakesSummaryZh?: string | null;
+  weather?: MatchWeatherInfo | null;
+}
+
 export interface MatchPrediction {
   homeXg: number;
   awayXg: number;
@@ -330,6 +355,7 @@ export interface MatchPrediction {
   lineupAdjusted?: boolean;
   predictedAt?: string;                     // ISO-8601 UTC timestamp of the last AI win-rate inference
   predictionStage?: PredictionStage;
+  deepFactors?: MatchDeepFactors;
 }
 
 export interface MatchSettlement {

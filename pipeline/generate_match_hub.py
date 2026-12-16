@@ -842,20 +842,20 @@ def fetch_official_lineups_for_imminent_matches(
     fetched_count = 0
     probed_count = 0
     max_hours = 2.0 if imminent_only else 3.5
-    min_hours = -0.5 if imminent_only else -2.0
     force_refresh = refresh or imminent_only
 
     for m in final_matches:
         st = m.get("status")
-        if st not in ("pre", "in"):
+        # Strict Pre-Kickoff Lock: NEVER probe or overwrite pre-match officialLineups once kickoff arrives or status != 'pre'
+        if st != "pre":
             continue
         try:
             dt_utc = datetime.fromisoformat(str(m["kickoffUtc"]).replace("Z", "+00:00"))
         except ValueError:
             continue
         hours_to_ko = (dt_utc - now_utc).total_seconds() / 3600.0
-        # Only query ESPN summary for live matches or pre-match within [min_hours, max_hours]
-        if st == "pre" and not (min_hours <= hours_to_ko <= max_hours):
+        # Strictly require 0.0 < hours_to_ko <= max_hours (strictly before kickoff!)
+        if not (0.0 < hours_to_ko <= max_hours):
             continue
 
         lid = m["leagueId"]
@@ -1019,6 +1019,17 @@ def build_match_hub(refresh: bool = False, imminent_lineups: bool = False) -> No
         )
 
     standings_info = load_standings_zones()
+
+    existing_settled_by_id: dict[str, dict[str, Any]] = {}
+    existing_hub_path = OUTPUT_DIR / "match_hub.json"
+    if not refresh and existing_hub_path.exists():
+        try:
+            ex_hub = json.loads(existing_hub_path.read_text(encoding="utf-8"))
+            for em in ex_hub.get("matches") or []:
+                if isinstance(em, dict) and em.get("status") == "post" and em.get("homeScore") is not None:
+                    existing_settled_by_id[str(em.get("id"))] = em
+        except Exception:
+            pass
 
     sb_dir = CACHE_DIR / "espn" / "scoreboards"
     raw_events_by_id: dict[str, tuple[str, dict[str, Any]]] = {}
@@ -1227,6 +1238,40 @@ def build_match_hub(refresh: bool = False, imminent_lineups: bool = False) -> No
         )
 
         venue_name = ((comp.get("venue") or ev.get("venue") or {}).get("fullName")) or ""
+
+        # Offline cache guard: if local scoreboard cache predates an already-settled match in match_hub.json,
+        # preserve the completed score, cards, events, and stats so offline builds never regress post -> pre.
+        ex_post = existing_settled_by_id.get(eid)
+        if state != "post" and ex_post is not None:
+            state = "post"
+            status_label = "完"
+            h_score = ex_post.get("homeScore")
+            a_score = ex_post.get("awayScore")
+            ht_h = ex_post.get("htHomeScore") or 0
+            ht_a = ex_post.get("htAwayScore") or 0
+            h_yc = int(ex_post.get("homeYellowCards") or 0)
+            a_yc = int(ex_post.get("awayYellowCards") or 0)
+            h_rc = int(ex_post.get("homeRedCards") or 0)
+            a_rc = int(ex_post.get("awayRedCards") or 0)
+            if not events_parsed and ex_post.get("events"):
+                events_parsed = [
+                    {
+                        "minute": e.get("minute", ""),
+                        "sortKey": idx,
+                        "side": e.get("side", "home"),
+                        "type": e.get("type", "goal"),
+                        "playerName": e.get("playerName", ""),
+                        "playerId": e.get("playerId"),
+                        "assistName": e.get("assistName"),
+                        "assistId": e.get("assistId"),
+                    }
+                    for idx, e in enumerate(ex_post["events"])
+                ]
+            if tech_stats is None and ex_post.get("stats"):
+                tech_stats = ex_post["stats"]
+                has_tech_stats = True
+                hs_map["wonCorners"] = float(ex_post.get("homeCorners") or 0)
+                as_map["wonCorners"] = float(ex_post.get("awayCorners") or 0)
 
         prelim_matches.append(
             {
@@ -1814,6 +1859,8 @@ def build_match_hub(refresh: bool = False, imminent_lineups: bool = False) -> No
         leagues_meta=LEAGUES,
         output_dir=OUTPUT_DIR,
         historical_club_maps=historical_club_maps,
+        weather_cache_dir=CACHE_DIR,
+        allow_weather_network=bool(refresh or imminent_lineups),
     )
 
     # Log AI batch calibration summary + top modified/lineup-adjusted upcoming matches
