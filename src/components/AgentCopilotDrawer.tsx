@@ -13,14 +13,12 @@ import {
   Flame,
   Lock,
   Loader2,
-  PanelRight,
   Radio,
   RotateCcw,
   Send,
   Settings2,
   ShieldCheck,
   Sparkles,
-  Square,
   Trophy,
   Zap,
   X,
@@ -146,9 +144,8 @@ function AgentVisualRenderer({
   onOpenCard: (cardId: string) => void;
 }) {
   if (widget.kind === 'match_cards') {
-    const single = widget.items.length === 1;
     return (
-      <div className={`grid grid-cols-1 ${single ? '' : 'md:grid-cols-2'} gap-2.5`}>
+      <div className="grid grid-cols-1 gap-2.5">
         {widget.items.map((m) => {
           const toneCls =
             m.badgeTone === 'emerald'
@@ -401,7 +398,7 @@ function AgentVisualRenderer({
 
   if (widget.kind === 'audit_kpis') {
     return (
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+      <div className="grid grid-cols-2 gap-2.5">
         {[
           {
             label: '全季核对完场',
@@ -456,7 +453,6 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
   const [busy, setBusy] = useState<boolean>(false);
   const [showSettings, setShowSettings] = useState<boolean>(false);
   const [showApiKey, setShowApiKey] = useState<boolean>(false);
-  const [dockRight, setDockRight] = useState<boolean>(false);
   const [llmCfg, setLlmCfg] = useState<AgentLlmConfig>(() => loadAgentLlmConfig());
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -599,17 +595,11 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
 
   return (
     <div
-      className={`fixed inset-0 z-[60] flex bg-black/75 backdrop-blur-sm ${
-        dockRight ? 'justify-end' : 'items-center justify-center p-3 sm:p-5'
-      }`}
+      className="fixed inset-0 z-[60] flex justify-end bg-black/75 backdrop-blur-sm"
       onClick={onClose}
     >
-      <div
-        className={`relative flex flex-col bg-[#0a101d] border border-slate-700/85 shadow-2xl overflow-hidden transition-all ${
-          dockRight
-            ? 'w-full max-w-xl h-full border-l'
-            : 'w-full max-w-3xl h-[86vh] max-h-[820px] rounded-2xl'
-        }`}
+      <aside
+        className="relative w-full max-w-[540px] sm:max-w-[560px] h-full flex flex-col bg-[#0a101d] border-l border-slate-700/85 shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Command Header (Matches MatchAnalysisModal & Light/Dark Theme Tokens) */}
@@ -663,15 +653,6 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
 
             <button
               type="button"
-              onClick={() => setDockRight((v) => !v)}
-              className="hidden md:inline-flex p-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 cursor-pointer"
-              title={dockRight ? '切换为居中宽屏指挥舱' : '停靠至右侧边栏（边看列表边推演）'}
-            >
-              {dockRight ? <Square className="w-4 h-4" /> : <PanelRight className="w-4 h-4" />}
-            </button>
-
-            <button
-              type="button"
               onClick={onClose}
               className="p-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-400 hover:text-white cursor-pointer"
             >
@@ -722,7 +703,7 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
             </div>
 
             {llmCfg.enabled && (
-              <div className="rounded-xl bg-slate-900 border border-slate-800 p-3 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="rounded-xl bg-slate-900 border border-slate-800 p-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                   <label className="text-[10px] font-bold text-slate-400">模型服务商</label>
                   <select
@@ -752,7 +733,7 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
                   />
                 </div>
 
-                <div>
+                <div className="sm:col-span-2">
                   <label className="text-[10px] font-bold text-slate-400">
                     API Key（仅存本地浏览器）
                   </label>
@@ -806,7 +787,7 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
             /* Clean Zero-State Command Dashboard (No ugly wall of bullets or scrollbars!) */
             <div className="space-y-4">
               {/* Live Data Telemetry Ribbon */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className="grid grid-cols-2 gap-2.5">
                 {[
                   {
                     icon: Activity,
@@ -1009,7 +990,7 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
             </button>
           </form>
         </div>
-      </div>
+      </aside>
     </div>
   );
 };
