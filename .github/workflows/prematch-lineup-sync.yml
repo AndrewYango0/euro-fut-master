@@ -1,0 +1,91 @@
+name: Pre-Kickoff Official Lineup & Closing Odds Sync
+
+on:
+  schedule:
+    # Off-peak minutes (:12 and :42) during European match kickoff windows (10:00-20:59 UTC / 18:00-04:59 Beijing Time)
+    # Catches official starting XI drops (~T-60m) and final pre-kickoff lock (~T-15m) on ALL days (Fri/Sat/Sun/Mon/midweek).
+    # Exits in ~5s with zero API calls whenever no Top-5 match is within [T-85m .. Kickoff+10m].
+    - cron: '12,42 10-20 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Force imminent lineup sync even if no match is inside [T-85m .. T+10m]'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: 'pages-and-monthly-data'
+  cancel-in-progress: false
+
+jobs:
+  prematch-lineup-sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Overlay latest snapshots from data-live branch
+        run: |
+          if git ls-remote --exit-code --heads origin data-live >/dev/null 2>&1; then
+            git fetch --depth=1 origin data-live
+            rm -rf public/data
+            git checkout FETCH_HEAD -- public/data
+          fi
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Check if any Top-5 match is inside pre-kickoff lineup window
+        id: gate
+        env:
+          INPUT_FORCE: ${{ github.event.inputs.force }}
+        run: |
+          if [ "$INPUT_FORCE" = "true" ]; then
+            python pipeline/check_prematch_window.py --force
+          else
+            python pipeline/check_prematch_window.py
+          fi
+
+      - name: Restore pipeline cache
+        if: steps.gate.outputs.should_sync == 'true'
+        uses: actions/cache@v4
+        with:
+          path: pipeline/cache
+          key: pipeline-cache-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: |
+            pipeline-cache-${{ runner.os }}-
+
+      - name: Fetch Official Starting XIs, Closing Odds & Recalibrate AI Predictions
+        if: steps.gate.outputs.should_sync == 'true'
+        run: |
+          python pipeline/generate_match_hub.py --imminent-lineups
+
+      - name: Publish updated pre-kickoff snapshots to data-live branch
+        if: steps.gate.outputs.should_sync == 'true'
+        run: |
+          WORKTREE_DIR="$(mktemp -d)"
+          git fetch --depth=1 origin data-live
+          git worktree add --detach "$WORKTREE_DIR" FETCH_HEAD
+
+          rm -rf "$WORKTREE_DIR/public/data"
+          mkdir -p "$WORKTREE_DIR/public"
+          cp -a public/data "$WORKTREE_DIR/public/data"
+          printf '{\n  "git": {\n    "deploymentEnabled": false\n  }\n}\n' > "$WORKTREE_DIR/vercel.json"
+
+          git -C "$WORKTREE_DIR" add -A public/data vercel.json
+          if ! git -C "$WORKTREE_DIR" diff --cached --quiet; then
+            git -C "$WORKTREE_DIR" config user.name "github-actions[bot]"
+            git -C "$WORKTREE_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git -C "$WORKTREE_DIR" commit -m "chore(lineup): pre-kickoff official XI & AI recalibration ($(date -u +'%Y-%m-%d %H:%M UTC')) [skip ci]"
+            git -C "$WORKTREE_DIR" push origin HEAD:refs/heads/data-live
+            echo "Published pre-kickoff official lineup & AI updates to origin/data-live."
+          else
+            echo "No snapshot changes detected."
+          fi
+          git worktree remove --force "$WORKTREE_DIR" || rm -rf "$WORKTREE_DIR"

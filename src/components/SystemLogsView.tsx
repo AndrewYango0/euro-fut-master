@@ -152,9 +152,9 @@ const LEVEL_META: Record<
 };
 
 const STAGE_LABELS: Record<PredictionStage, string> = {
-  pipeline: '定时推演',
-  official_lineup: '官方首发重算',
-  frozen_prematch: '赛前快照冻结',
+  pipeline: '纸面推演',
+  official_lineup: '官方首发锁定',
+  frozen_prematch: '纸面封存(无首发)',
   walk_forward: '滚动回测',
   live_recalibrated: '临场首发重算',
 };

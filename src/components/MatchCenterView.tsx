@@ -809,7 +809,7 @@ export const MatchCenterView: React.FC<MatchCenterViewProps> = ({
                     <th className="py-2.5 px-2 w-32 text-center">AI 胜率推演</th>
                     <th
                       className="py-2.5 px-2 w-24 text-center leading-tight whitespace-nowrap"
-                      title="最后一次 AI 胜率推演时间（北京时间）"
+                      title="最后一次赛前 AI 胜率推演时间（北京时间）：绿色「首发锁定/首发重算」表示已结合官方首发；琥珀色「纸面封存」表示开赛前未获取到官方首发、按早期纸面快照封存"
                     >
                       <div>AI推演时间</div>
                       <div className="text-[9px] font-medium text-slate-500">最后一次</div>

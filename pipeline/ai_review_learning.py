@@ -2280,33 +2280,54 @@ def run_closed_loop_review_and_calibration(
             existing_snap_ts, m.get("kickoffUtc")
         )
 
+        existing_was_lineup = bool(
+            has_valid_prematch_snap
+            and isinstance(existing_snap_pred, dict)
+            and existing_snap_pred.get("lineupAdjusted")
+        )
+
         if m["status"] == "pre" and is_before_kickoff:
-            cal_pred["predictedAt"] = now_iso
-            cal_pred["predictionStage"] = "official_lineup" if cal_pred.get("lineupAdjusted") else "pipeline"
-            m["prediction"] = cal_pred
-            h_wi = h_club.get("weeklyIntel") or {}
-            a_wi = a_club.get("weeklyIntel") or {}
-            active_snapshots[mid] = {
-                "capturedAt": now_iso,
-                "dateBj": m["dateBj"],
-                "odds": m["odds"],
-                "prediction": cal_pred,
-                "baselinePrediction": baseline_pred,
-                "prematchIntel": {
-                    "homeInjured": int(h_wi.get("injuredCount", 0)),
-                    "homeSuspended": int(h_wi.get("suspendedCount", 0)),
-                    "homeConflict": str(h_wi.get("conflictSeverity") or "none"),
-                    "awayInjured": int(a_wi.get("injuredCount", 0)),
-                    "awaySuspended": int(a_wi.get("suspendedCount", 0)),
-                    "awayConflict": str(a_wi.get("conflictSeverity") or "none"),
-                },
-            }
+            if existing_was_lineup and not cal_pred.get("lineupAdjusted"):
+                # Never downgrade an already-confirmed pre-kickoff official lineup prediction due to a transient fetch blip
+                preserved_pred = dict(existing_snap_pred)
+                preserved_pred["predictedAt"] = existing_snap_ts
+                preserved_pred["predictionStage"] = "official_lineup"
+                m["prediction"] = preserved_pred
+                if isinstance(existing_snap, dict) and existing_snap.get("officialLineups") and not m.get("officialLineups"):
+                    m["officialLineups"] = existing_snap["officialLineups"]
+                active_snapshots[mid] = existing_snap
+            else:
+                cal_pred["predictedAt"] = now_iso
+                cal_pred["predictionStage"] = "official_lineup" if cal_pred.get("lineupAdjusted") else "pipeline"
+                m["prediction"] = cal_pred
+                h_wi = h_club.get("weeklyIntel") or {}
+                a_wi = a_club.get("weeklyIntel") or {}
+                snap_entry: dict[str, Any] = {
+                    "capturedAt": now_iso,
+                    "dateBj": m["dateBj"],
+                    "odds": m["odds"],
+                    "prediction": cal_pred,
+                    "baselinePrediction": baseline_pred,
+                    "prematchIntel": {
+                        "homeInjured": int(h_wi.get("injuredCount", 0)),
+                        "homeSuspended": int(h_wi.get("suspendedCount", 0)),
+                        "homeConflict": str(h_wi.get("conflictSeverity") or "none"),
+                        "awayInjured": int(a_wi.get("injuredCount", 0)),
+                        "awaySuspended": int(a_wi.get("suspendedCount", 0)),
+                        "awayConflict": str(a_wi.get("conflictSeverity") or "none"),
+                    },
+                }
+                if m.get("officialLineups"):
+                    snap_entry["officialLineups"] = m["officialLineups"]
+                active_snapshots[mid] = snap_entry
         elif has_valid_prematch_snap:
             frozen_pred = dict(existing_snap_pred)
             frozen_pred["predictedAt"] = existing_snap_ts
             frozen_pred["predictionStage"] = (
                 "official_lineup" if frozen_pred.get("lineupAdjusted") else "frozen_prematch"
             )
+            if isinstance(existing_snap, dict) and existing_snap.get("officialLineups") and not m.get("officialLineups"):
+                m["officialLineups"] = existing_snap["officialLineups"]
             if (
                 frozen_pred.get("baselinePickCode")
                 and frozen_pred.get("baselinePickCode") != frozen_pred.get("pickCode")

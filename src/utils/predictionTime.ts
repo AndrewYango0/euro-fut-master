@@ -73,22 +73,28 @@ function stageMeta(
   hasKickoffPassed: boolean
 ): { tag: string; desc: string; tone: ResolvedPredictionTimeInfo['tone'] } {
   if (stage === 'live_recalibrated' || stage === 'official_lineup' || match.prediction.lineupAdjusted) {
-    return {
-      tag: '首发重算',
-      desc: '官方首发确认后 AI 临场重算',
-      tone: 'live',
-    };
+    return hasKickoffPassed
+      ? {
+          tag: '首发锁定',
+          desc: '开赛前已结合官方首发临场重算并锁定',
+          tone: 'live',
+        }
+      : {
+          tag: '首发重算',
+          desc: '官方首发确认后 AI 临场重算',
+          tone: 'live',
+        };
   }
   if (stage === 'frozen_prematch' || hasKickoffPassed) {
     return {
-      tag: '赛前锁定',
-      desc: '开赛前最后一次推演快照已冻结',
+      tag: '纸面封存',
+      desc: '开赛前未获取到官方首发，已按该时刻纸面推演快照封存（未含首发）',
       tone: 'frozen',
     };
   }
   return {
-    tag: '定时推演',
-    desc: '数据管线最近一次赛前胜率推演',
+    tag: '纸面推演',
+    desc: '数据管线赛前纸面推演（赛前 1 小时官方首发公布后将自动重算）',
     tone: 'pipeline',
   };
 }
@@ -153,9 +159,12 @@ export function resolveLastAiPredictionTime(params: {
   if (validLive && (!bestServer || validLive.epochMs >= bestServer.parsed.epochMs)) {
     const lead = hasKickoffMs ? formatLeadBeforeKickoff(validLive.epochMs, kickoffMs) : '';
     const leadSuffix = lead ? ` · ${lead}` : '';
-    const tag = xiBadge?.finalLocked ? '终版首发' : '首发重算';
+    const isFinal = Boolean(xiBadge?.finalLocked || hasKickoffPassed);
+    const tag = isFinal ? '首发锁定' : '首发重算';
     const desc = xiBadge?.finalLocked
       ? '开赛前15分钟终版官方首发锁定后重算'
+      : hasKickoffPassed
+      ? '赛前结合官方首发临场重算并锁定'
       : '官方首发揭晓后浏览器端临场重算';
     return {
       timestampIso: liveRaw,

@@ -4,14 +4,14 @@ on:
   push:
     branches: [main]
   schedule:
-    # [L2] Daily 08:00 & 18:00 Beijing Time (00:00 & 10:00 UTC): Match scores, Euro/Asian/OU odds, standings & handicap tables
-    - cron: '0 0,10 * * *'
-    # [L2+] Weekend Sat/Sun 21:00 Beijing Time (13:00 UTC): Pre-kickoff closing odds refresh before European prime-time games
-    - cron: '0 13 * * 6,0'
-    # [L3+L4] Weekly Tue & Sat 08:30 Beijing Time (00:30 UTC): Injuries (Transfermarkt/FPL), yellow/red bans, locker-room news & weekly TOTW/form
-    - cron: '30 0 * * 2,6'
-    # [L4+L5] Monthly 1st 09:00 Beijing Time (01:00 UTC): Finalize previous month POTM/OVR & open new monthly edition
-    - cron: '0 1 1 * *'
+    # [L2] Daily 08:17, 18:17 & 00:17 Beijing Time (00:17, 10:17, 16:17 UTC): off-peak minutes avoid GitHub :00 queue drops
+    - cron: '17 0,10,16 * * *'
+    # [L2+] Weekend Sat/Sun 21:23 Beijing Time (13:23 UTC): Pre-kickoff closing odds refresh before European prime-time games
+    - cron: '23 13 * * 6,0'
+    # [L3+L4] Weekly Tue & Sat 08:37 Beijing Time (00:37 UTC): Injuries (Transfermarkt/FPL), yellow/red bans, locker-room news & weekly TOTW/form
+    - cron: '37 0 * * 2,6'
+    # [L4+L5] Monthly 1st 09:11 Beijing Time (01:11 UTC): Finalize previous month POTM/OVR & open new monthly edition
+    - cron: '11 1 1 * *'
   workflow_dispatch:
     inputs:
       tier:
@@ -122,12 +122,12 @@ jobs:
                 python pipeline/generate_team_formations.py
                 ;;
             esac
-          elif [ "$CRON_EXPR" = "0 1 1 * *" ]; then
+          elif [ "$CRON_EXPR" = "11 1 1 * *" ]; then
             echo "[L4+L5] Running Monthly POTM/OVR Settlement & Rollover..."
             python pipeline/generate_monthly_cards.py --auto-sync
             python pipeline/generate_match_hub.py --refresh
             python pipeline/generate_team_formations.py
-          elif [ "$CRON_EXPR" = "30 0 * * 2,6" ]; then
+          elif [ "$CRON_EXPR" = "37 0 * * 2,6" ]; then
             echo "[L3+L4] Running Weekly Injuries, Suspensions, Conflict News & Form Sync..."
             python pipeline/generate_monthly_cards.py --weekly-sync
             python pipeline/generate_match_hub.py --refresh

@@ -832,10 +832,19 @@ def fetch_official_lineups_for_imminent_matches(
     final_matches: list[dict[str, Any]],
     cards_by_club: dict[str, list[dict[str, Any]]],
     refresh: bool = False,
-) -> int:
-    """Fetches ESPN match summary confirmed lineups for imminent pre-match (<=3.5h) & live matches."""
+    imminent_only: bool = False,
+) -> tuple[int, int]:
+    """
+    Fetches ESPN match summary confirmed lineups for imminent pre-match & live matches.
+    Returns (confirmed_count, probed_count).
+    """
     now_utc = datetime.now(timezone.utc)
     fetched_count = 0
+    probed_count = 0
+    max_hours = 2.0 if imminent_only else 3.5
+    min_hours = -0.5 if imminent_only else -2.0
+    force_refresh = refresh or imminent_only
+
     for m in final_matches:
         st = m.get("status")
         if st not in ("pre", "in"):
@@ -845,19 +854,20 @@ def fetch_official_lineups_for_imminent_matches(
         except ValueError:
             continue
         hours_to_ko = (dt_utc - now_utc).total_seconds() / 3600.0
-        # Only query ESPN summary for live matches or pre-match within [-2h, +3.5h]
-        if st == "pre" and not (-2.0 <= hours_to_ko <= 3.5):
+        # Only query ESPN summary for live matches or pre-match within [min_hours, max_hours]
+        if st == "pre" and not (min_hours <= hours_to_ko <= max_hours):
             continue
 
         lid = m["leagueId"]
         eid = m["id"]
         cache_rel = f"espn/summaries/{lid}_{eid}.json"
         cache_file = CACHE_DIR / cache_rel
-        if not refresh and not cache_file.exists():
+        if not force_refresh and not cache_file.exists():
             continue
+        probed_count += 1
         try:
             url = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{lid}/summary?event={eid}"
-            s_data = fetch_cached(url, cache_rel, refresh=refresh)
+            s_data = fetch_cached(url, cache_rel, refresh=force_refresh)
         except Exception:
             continue
 
@@ -872,15 +882,17 @@ def fetch_official_lineups_for_imminent_matches(
         if h_lineup["confirmed"] or a_lineup["confirmed"]:
             m["officialLineups"] = {
                 "fetchedAt": datetime.now(BJ_TZ).strftime("%Y-%m-%d %H:%M"),
+                "fetchedAtIso": datetime.now(timezone.utc).isoformat(),
+                "minutesToKickoff": int(round(hours_to_ko * 60.0)),
                 "source": "espn_summary",
                 "home": h_lineup,
                 "away": a_lineup,
             }
             fetched_count += 1
-    return fetched_count
+    return fetched_count, probed_count
 
 
-def build_match_hub(refresh: bool = False) -> None:
+def build_match_hub(refresh: bool = False, imminent_lineups: bool = False) -> None:
     run_started_iso = now_utc_iso()
     run_t0 = datetime.now(timezone.utc)
     pipeline_logs: list[dict[str, Any]] = []
@@ -957,6 +969,52 @@ def build_match_hub(refresh: bool = False) -> None:
                     "cups": {"ok": cup_ok, "fail": cup_fail},
                     "liveMonths": sorted(live_yms),
                 },
+            )
+        )
+    elif imminent_lineups:
+        # Lightweight pre-kickoff refresh: update current month scoreboards for closing odds + ensure base caches exist
+        now_bj = datetime.now(BJ_TZ)
+        all_yms, live_yms = active_season_yyyymm_list(now_bj)
+        cur_ym = now_bj.strftime("%Y%m")
+        print(f"[MatchHub] Pre-Kickoff Lineup Sync: refreshing current-month ({cur_ym}) closing odds & scoreboards...")
+        api_t0 = datetime.now(timezone.utc)
+        sb_ok, sb_fail = 0, 0
+        for lg in LEAGUES:
+            lid = lg["id"]
+            st_cache = CACHE_DIR / f"espn/{lid}_standings.json"
+            if not st_cache.exists():
+                try:
+                    fetch_cached(f"https://site.api.espn.com/apis/v2/sports/soccer/{lid}/standings", f"espn/{lid}_standings.json", refresh=False)
+                except Exception:
+                    pass
+            for ym in all_yms:
+                should_force = ym == cur_ym or ym in live_yms
+                sb_cache = CACHE_DIR / f"espn/scoreboards/{lid}_{ym}.json"
+                if not should_force and sb_cache.exists():
+                    continue
+                try:
+                    url = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{lid}/scoreboard?dates={ym}"
+                    fetch_cached(url, f"espn/scoreboards/{lid}_{ym}.json", refresh=(ym == cur_ym))
+                    sb_ok += 1
+                except Exception as err:
+                    sb_fail += 1
+                    print(f"  [WARN] Imminent scoreboard refresh warning for {lid} {ym}: {err}")
+        api_dur_ms = int((datetime.now(timezone.utc) - api_t0).total_seconds() * 1000)
+        pipeline_logs.append(
+            make_log_entry(
+                category="api_fetch",
+                level="warn" if sb_fail > 0 else "success",
+                source="ESPN 临场收盘赔率与官方首发巡检接口",
+                action="IMMINENT_LINEUP_ODDS_SYNC",
+                title=f"赛前临场窗口拉取五大联赛当月收盘盘口与赛程（成功 {sb_ok} 组）",
+                summary=f"轻量临场巡检刷新 {cur_ym} 赛程与临场欧亚盘口（成功 {sb_ok} / 失败 {sb_fail}），随后进入赛前官方 11 人首发探测",
+                league_id="all",
+                league_name="五大联赛",
+                endpoint=f"https://site.api.espn.com/apis/site/v2/sports/soccer/{{league}}/scoreboard?dates={cur_ym}",
+                http_status=200 if sb_ok > 0 else 502,
+                duration_ms=api_dur_ms,
+                record_count=sb_ok,
+                details={"curMonth": cur_ym, "ok": sb_ok, "fail": sb_fail},
             )
         )
 
@@ -1661,12 +1719,17 @@ def build_match_hub(refresh: bool = False) -> None:
         if c_obj.get("role") == "player":
             cards_by_club[c_obj["clubId"]].append(c_obj)
 
-    # Fetch ESPN official confirmed lineups for imminent pre-match (<=3.5h) & live matches before AI calibration
+    # Fetch ESPN official confirmed lineups for imminent pre-match & live matches before AI calibration
     lineup_t0 = datetime.now(timezone.utc)
-    lineup_cnt = fetch_official_lineups_for_imminent_matches(final_matches, cards_by_club, refresh=refresh)
+    lineup_cnt, lineup_probed = fetch_official_lineups_for_imminent_matches(
+        final_matches,
+        cards_by_club,
+        refresh=refresh,
+        imminent_only=imminent_lineups,
+    )
     lineup_dur_ms = int((datetime.now(timezone.utc) - lineup_t0).total_seconds() * 1000)
     if lineup_cnt > 0:
-        print(f"[MatchHub] Attached official ESPN confirmed starting XIs for {lineup_cnt} imminent/live matches.")
+        print(f"[MatchHub] Attached official ESPN confirmed starting XIs for {lineup_cnt}/{lineup_probed} imminent/live matches.")
 
     confirmed_lineup_matches = [m for m in final_matches if m.get("officialLineups")]
     for m in confirmed_lineup_matches:
@@ -1681,6 +1744,8 @@ def build_match_hub(refresh: bool = False) -> None:
             else "awaiting_sheet"
         )
         m_label = f"{m.get('homeNameZh', '')} vs {m.get('awayNameZh', '')}"
+        mins_ko = lu.get("minutesToKickoff")
+        is_final_lock = bool(phase == "confirmed" and isinstance(mins_ko, (int, float)) and mins_ko <= 24)
         rot_alert = None
         if h_lu.get("rotationLevel") == "heavy" or a_lu.get("rotationLevel") == "heavy":
             rot_alert = "主力大幅轮换预警"
@@ -1691,14 +1756,18 @@ def build_match_hub(refresh: bool = False) -> None:
                 category="prematch_lineup",
                 level="warn" if rot_alert == "主力大幅轮换预警" else ("success" if phase == "confirmed" else "info"),
                 source="管线临场官方首发探测 (ESPN Summary)",
-                action="PIPELINE_OFFICIAL_XI_CONFIRMED" if phase == "confirmed" else "PIPELINE_OFFICIAL_XI_PARTIAL",
-                title=f"{m_label} 管线同步到赛前官方首发",
+                action="PIPELINE_T15_FINAL_LOCKED"
+                if is_final_lock
+                else ("PIPELINE_OFFICIAL_XI_CONFIRMED" if phase == "confirmed" else "PIPELINE_OFFICIAL_XI_PARTIAL"),
+                title=f"{m_label} {'赛前终版官方首发已确认锁定' if is_final_lock else '管线同步到赛前官方首发'}",
                 summary=f"主队：{h_lu.get('summaryZh', '')} ｜ 客队：{a_lu.get('summaryZh', '')}",
                 league_id=m.get("leagueId"),
                 league_name=m.get("leagueName"),
                 match_id=m.get("id"),
                 match_label=m_label,
                 lineup_phase=phase,
+                minutes_to_kickoff=mins_ko,
+                final_locked=is_final_lock,
                 home_formation=h_lu.get("formation"),
                 away_formation=a_lu.get("formation"),
                 rotation_alert=rot_alert,
@@ -1717,18 +1786,23 @@ def build_match_hub(refresh: bool = False) -> None:
             category="prematch_lineup",
             level="success" if lineup_cnt > 0 else "info",
             source="管线临场官方首发扫描器",
-            action="PIPELINE_LINEUP_SWEEP",
-            title=f"管线赛前官方首发巡检完成（确认 {lineup_cnt} 场）",
+            action="PIPELINE_IMMINENT_LINEUP_SWEEP" if imminent_lineups else "PIPELINE_LINEUP_SWEEP",
+            title=f"管线赛前官方首发巡检完成（探测 {lineup_probed} 场 · 确认 {lineup_cnt} 场）",
             summary=(
-                f"本次管线更新扫描赛前 3.5 小时内及进行中赛事，已挂载官方首发 {lineup_cnt} 场。"
+                f"本次{'赛前临场' if imminent_lineups else '全量'}巡检探测 {lineup_probed} 场临近开赛/进行中赛事，已挂载官方首发 {lineup_cnt} 场并触发 AI 胜率重算。"
                 if lineup_cnt > 0
-                else "本次管线更新时暂无进入赛前 3.5 小时首发公布窗口的比赛。"
+                else (
+                    f"本次巡检探测 {lineup_probed} 场临近赛事，官方首发名单暂未发布（通常赛前 45~60 分钟公布），将于下个周期自动复查。"
+                    if lineup_probed > 0
+                    else "本次管线更新时暂无进入赛前首发公布窗口的比赛。"
+                )
             ),
             league_id="all",
             league_name="五大联赛",
-            lineup_phase="confirmed" if lineup_cnt > 0 else "far_pre",
+            lineup_phase="confirmed" if lineup_cnt > 0 else ("awaiting_sheet" if lineup_probed > 0 else "far_pre"),
             duration_ms=lineup_dur_ms,
             record_count=lineup_cnt,
+            details={"probed": lineup_probed, "confirmed": lineup_cnt, "imminentMode": imminent_lineups},
         )
     )
 
@@ -2314,7 +2388,7 @@ def build_match_hub(refresh: bool = False) -> None:
 
     run_finished_iso = now_utc_iso()
     run_dur_ms = int((datetime.now(timezone.utc) - run_t0).total_seconds() * 1000)
-    if not refresh:
+    if not refresh and not imminent_lineups:
         pipeline_logs.append(
             make_log_entry(
                 category="api_fetch",
@@ -2339,11 +2413,16 @@ def build_match_hub(refresh: bool = False) -> None:
             finished_at=run_finished_iso,
             duration_ms=run_dur_ms,
             status="success",
-            summary=f"同步 {hub_payload['totalMatches']} 场赛事（待赛 {hub_payload['upcomingCount']} / 完场 {hub_payload['completedCount']}），AI 校准 {ai_review_summary.get('upcomingCalibratedCount', 0)} 场（改写 {ai_review_summary.get('upcomingModifiedPicksCount', 0)} 场）",
+            summary=(
+                f"临场赛前首发巡检：探测 {lineup_probed} 场 / 确认首发 {lineup_cnt} 场，更新待赛 AI 预测 {ai_review_summary.get('upcomingCalibratedCount', 0)} 场"
+                if imminent_lineups
+                else f"同步 {hub_payload['totalMatches']} 场赛事（待赛 {hub_payload['upcomingCount']} / 完场 {hub_payload['completedCount']}），AI 校准 {ai_review_summary.get('upcomingCalibratedCount', 0)} 场（改写 {ai_review_summary.get('upcomingModifiedPicksCount', 0)} 场）"
+            ),
             counts={
                 "totalMatches": hub_payload["totalMatches"],
                 "upcomingCount": hub_payload["upcomingCount"],
                 "completedCount": hub_payload["completedCount"],
+                "lineupProbed": lineup_probed,
                 "lineupConfirmed": lineup_cnt,
                 "upcomingCalibrated": int(ai_review_summary.get("upcomingCalibratedCount", 0)),
                 "modifiedPicks": int(ai_review_summary.get("upcomingModifiedPicksCount", 0)),
@@ -2355,8 +2434,13 @@ def build_match_hub(refresh: bool = False) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Generate Match Hub, Odds, League Database & AI Predictions JSON")
     parser.add_argument("--refresh", action="store_true", help="Refresh current & next month ESPN scoreboards")
+    parser.add_argument(
+        "--imminent-lineups",
+        action="store_true",
+        help="Lightweight pre-kickoff sync: refresh current-month closing odds + official starting XIs for imminent matches",
+    )
     args = parser.parse_args()
-    build_match_hub(refresh=args.refresh)
+    build_match_hub(refresh=args.refresh, imminent_lineups=args.imminent_lineups)
 
 
 if __name__ == "__main__":

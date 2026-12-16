@@ -412,6 +412,8 @@ export interface TeamOfficialLineup {
 
 export interface MatchOfficialLineups {
   fetchedAt: string;
+  fetchedAtIso?: string;
+  minutesToKickoff?: number;
   source: 'espn_summary';
   home: TeamOfficialLineup;
   away: TeamOfficialLineup;
