@@ -1,15 +1,28 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Activity,
+  AlertTriangle,
   ArrowUpRight,
+  BarChart3,
   Bot,
   CheckCircle2,
-  Loader2,
+  Compass,
+  Database,
+  Eye,
+  EyeOff,
+  Flame,
   Lock,
+  Loader2,
+  PanelRight,
+  Radio,
+  RotateCcw,
   Send,
-  Settings,
+  Settings2,
+  ShieldCheck,
   Sparkles,
-  Trash2,
-  Wrench,
+  Square,
+  Trophy,
+  Zap,
   X,
 } from 'lucide-react';
 import { ActiveTab } from '../utils/userPreferences';
@@ -18,6 +31,7 @@ import {
   AgentChatMessage,
   AgentDataContext,
   AgentLlmConfig,
+  AgentVisualWidget,
   loadAgentLlmConfig,
   queryFootballMasterAgent,
   saveAgentLlmConfig,
@@ -39,22 +53,22 @@ const PROVIDER_PRESETS: Record<
   { label: string; baseUrl: string; model: string }
 > = {
   deepseek: {
-    label: 'DeepSeek (OpenAI兼容)',
+    label: 'DeepSeek',
     baseUrl: 'https://api.deepseek.com/v1',
     model: 'deepseek-chat',
   },
   ark: {
-    label: '火山方舟 Ark (Doubao)',
+    label: '火山方舟 Ark',
     baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
-    model: 'ep-填入你的推理接入点',
+    model: 'ep-填入推理接入点',
   },
   gemini: {
-    label: 'Google Gemini API',
+    label: 'Google Gemini',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
     model: 'gemini-2.5-flash',
   },
   openai_custom: {
-    label: '自定义 OpenAI 兼容',
+    label: 'OpenAI 兼容接口',
     baseUrl: 'https://api.openai.com/v1',
     model: 'gpt-4o-mini',
   },
@@ -65,7 +79,7 @@ function renderInlineRichText(line: string): React.ReactNode {
   return parts.map((part, idx) => {
     if (part.startsWith('**') && part.endsWith('**')) {
       return (
-        <strong key={idx} className="text-white font-extrabold">
+        <strong key={idx} className="text-slate-100 font-extrabold">
           {part.slice(2, -2)}
         </strong>
       );
@@ -74,7 +88,7 @@ function renderInlineRichText(line: string): React.ReactNode {
       return (
         <code
           key={idx}
-          className="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 text-amber-300 font-mono text-[11px]"
+          className="px-1.5 py-0.5 rounded-md bg-slate-950 border border-slate-800 text-amber-300 font-mono text-[11px]"
         >
           {part.slice(1, -1)}
         </code>
@@ -85,44 +99,34 @@ function renderInlineRichText(line: string): React.ReactNode {
 }
 
 function FormattedAgentMarkdown({ text }: { text: string }) {
-  const lines = text.split('\n');
+  const lines = text.split('\n').filter((l, idx, arr) => !(l.trim() === '' && arr[idx - 1]?.trim() === ''));
   return (
-    <div className="space-y-1.5 text-xs text-slate-200 leading-relaxed">
+    <div className="space-y-1.5 text-xs text-slate-300 leading-relaxed">
       {lines.map((raw, i) => {
         const line = raw.trimEnd();
-        if (!line.trim()) return <div key={i} className="h-1" />;
+        if (!line.trim()) return <div key={i} className="h-0.5" />;
         if (line.startsWith('### ')) {
           return (
-            <h4 key={i} className="text-sm font-extrabold text-amber-300 pt-1">
+            <h4 key={i} className="text-xs font-extrabold text-amber-300 pt-1">
               {line.slice(4)}
             </h4>
           );
         }
         if (line.startsWith('> ')) {
           return (
-            <blockquote
+            <div
               key={i}
-              className="rounded-lg bg-emerald-950/35 border-l-2 border-emerald-400 px-2.5 py-1.5 text-[11px] text-emerald-200"
+              className="rounded-xl bg-emerald-950/35 border border-emerald-400/30 px-3 py-2 text-[11px] text-emerald-200 leading-relaxed"
             >
               {renderInlineRichText(line.slice(2))}
-            </blockquote>
-          );
-        }
-        if (/^\s*[-*]\s+/.test(line)) {
-          const indent = line.startsWith('  ') ? 'pl-4' : '';
-          return (
-            <div key={i} className={`flex items-start gap-1.5 ${indent}`}>
-              <span className="text-amber-400 mt-0.5">•</span>
-              <span className="flex-1">{renderInlineRichText(line.replace(/^\s*[-*]\s+/, ''))}</span>
             </div>
           );
         }
-        if (/^\d+\.\s+/.test(line)) {
-          const num = line.match(/^(\d+\.)\s+/)?.[1] || '1.';
+        if (/^\s*[-*]\s+/.test(line)) {
           return (
-            <div key={i} className="flex items-start gap-1.5">
-              <span className="font-mono font-bold text-sky-400 shrink-0">{num}</span>
-              <span className="flex-1">{renderInlineRichText(line.replace(/^\d+\.\s+/, ''))}</span>
+            <div key={i} className="flex items-start gap-2">
+              <span className="w-1.5 h-1.5 rounded-full bg-amber-400 mt-1.5 shrink-0" />
+              <span className="flex-1">{renderInlineRichText(line.replace(/^\s*[-*]\s+/, ''))}</span>
             </div>
           );
         }
@@ -130,6 +134,311 @@ function FormattedAgentMarkdown({ text }: { text: string }) {
       })}
     </div>
   );
+}
+
+function AgentVisualRenderer({
+  widget,
+  onOpenMatch,
+  onOpenCard,
+}: {
+  widget: AgentVisualWidget;
+  onOpenMatch: (matchId: string) => void;
+  onOpenCard: (cardId: string) => void;
+}) {
+  if (widget.kind === 'match_cards') {
+    const single = widget.items.length === 1;
+    return (
+      <div className={`grid grid-cols-1 ${single ? '' : 'md:grid-cols-2'} gap-2.5`}>
+        {widget.items.map((m) => {
+          const toneCls =
+            m.badgeTone === 'emerald'
+              ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+              : m.badgeTone === 'rose'
+              ? 'bg-rose-500/15 border-rose-400/35 text-rose-300'
+              : 'bg-amber-500/15 border-amber-400/35 text-amber-300';
+          return (
+            <div
+              key={m.matchId}
+              onClick={() => onOpenMatch(m.matchId)}
+              className="group rounded-xl bg-slate-950/90 hover:bg-slate-950 border border-slate-800 hover:border-amber-400/50 p-3 space-y-2.5 cursor-pointer transition-all"
+            >
+              <div className="flex items-center justify-between text-[10px] text-slate-400">
+                <span className="font-semibold">
+                  {m.issueCode} · {m.leagueName} · <span className="font-mono">{m.kickoffText}</span>
+                </span>
+                {m.badgeText && (
+                  <span className={`px-2 py-0.5 rounded-md border font-extrabold ${toneCls}`}>
+                    {m.badgeText}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  {m.homeLogo && (
+                    <img src={m.homeLogo} alt="" className="w-6 h-6 object-contain shrink-0" />
+                  )}
+                  <span className="text-xs font-extrabold text-slate-100 truncate">
+                    {m.homeNameZh}
+                  </span>
+                </div>
+                <div className="px-2.5 py-0.5 rounded-lg bg-amber-400/15 border border-amber-400/35 text-amber-300 text-[11px] font-extrabold shrink-0">
+                  {m.pickLabel}
+                </div>
+                <div className="flex items-center justify-end gap-2 min-w-0 flex-1">
+                  <span className="text-xs font-extrabold text-slate-100 truncate">
+                    {m.awayNameZh}
+                  </span>
+                  {m.awayLogo && (
+                    <img src={m.awayLogo} alt="" className="w-6 h-6 object-contain shrink-0" />
+                  )}
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex justify-between text-[10px] font-mono text-slate-400">
+                  <span>主 {m.probs[0]}%</span>
+                  <span>平 {m.probs[1]}% · xG {m.xg[0]}:{m.xg[1]}</span>
+                  <span>客 {m.probs[2]}%</span>
+                </div>
+                <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden flex">
+                  <div style={{ width: `${m.probs[0]}%` }} className="bg-amber-400" />
+                  <div style={{ width: `${m.probs[1]}%` }} className="bg-slate-500" />
+                  <div style={{ width: `${m.probs[2]}%` }} className="bg-sky-400" />
+                </div>
+              </div>
+
+              {m.subNote && (
+                <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/80 text-[10px] text-slate-400">
+                  <span className="truncate">{m.subNote}</span>
+                  <span className="text-amber-400 font-bold shrink-0 group-hover:translate-x-0.5 transition-transform">
+                    详情 →
+                  </span>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
+  if (widget.kind === 'inplay_gauge') {
+    const fmtD = (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(1)}%`;
+    return (
+      <div
+        onClick={() => onOpenMatch(widget.matchId)}
+        className="rounded-xl bg-slate-950/90 border border-sky-400/35 p-3.5 space-y-3 cursor-pointer hover:border-sky-400/60 transition-colors"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <span className="inline-flex items-center gap-1.5 font-extrabold text-sky-300">
+            <Radio className="w-3.5 h-3.5 text-sky-400" />
+            {widget.modeLabel} · {widget.minute}&apos;
+          </span>
+          <div className="flex items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-[10px] font-bold">
+              <Lock className="w-2.5 h-2.5" />
+              赛前已锁：{widget.lockedPick}
+            </span>
+            {widget.highGoalAlert && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/20 border border-rose-400/45 text-rose-300 text-[10px] font-extrabold">
+                <Flame className="w-3 h-3" />
+                威胁 {widget.goalThreatIndex}/100
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between px-2 py-2 rounded-xl bg-slate-900 border border-slate-800">
+          <div className="flex items-center gap-2">
+            {widget.homeLogo && <img src={widget.homeLogo} alt="" className="w-7 h-7 object-contain" />}
+            <span className="text-xs font-extrabold text-slate-100">{widget.homeNameZh}</span>
+            {widget.redCards[0] > 0 && (
+              <span className="px-1.5 py-0.5 rounded bg-rose-500 text-white text-[10px] font-bold">
+                红 {widget.redCards[0]}
+              </span>
+            )}
+          </div>
+          <div className="font-fut text-xl font-bold text-amber-300 tracking-wider">
+            {widget.score[0]} : {widget.score[1]}
+          </div>
+          <div className="flex items-center gap-2">
+            {widget.redCards[1] > 0 && (
+              <span className="px-1.5 py-0.5 rounded bg-rose-500 text-white text-[10px] font-bold">
+                红 {widget.redCards[1]}
+              </span>
+            )}
+            <span className="text-xs font-extrabold text-slate-100">{widget.awayNameZh}</span>
+            {widget.awayLogo && <img src={widget.awayLogo} alt="" className="w-7 h-7 object-contain" />}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2 text-center">
+          {[
+            { lbl: '实时主胜', v: widget.liveProbs[0], d: widget.probDeltas[0], c: 'text-amber-300' },
+            { lbl: '实时平局', v: widget.liveProbs[1], d: widget.probDeltas[1], c: 'text-slate-100' },
+            { lbl: '实时客胜', v: widget.liveProbs[2], d: widget.probDeltas[2], c: 'text-sky-300' },
+          ].map((it) => (
+            <div key={it.lbl} className="rounded-lg bg-slate-900 border border-slate-800 p-2">
+              <div className="text-[10px] text-slate-400">{it.lbl}</div>
+              <div className={`text-sm font-mono font-extrabold ${it.c}`}>{it.v}%</div>
+              <div className="text-[10px] font-mono text-slate-500">较赛前 {fmtD(it.d)}</div>
+            </div>
+          ))}
+        </div>
+
+        <div className="space-y-1">
+          <div className="flex justify-between text-[10px] font-bold">
+            <span className="text-amber-300">主进下一球 {widget.nextGoal.homePct}%</span>
+            <span className="text-slate-400">无后续进球 {widget.nextGoal.nonePct}%</span>
+            <span className="text-sky-300">客进下一球 {widget.nextGoal.awayPct}%</span>
+          </div>
+          <div className="h-2 rounded-full overflow-hidden flex bg-slate-900 border border-slate-800">
+            <div style={{ width: `${widget.nextGoal.homePct}%` }} className="bg-amber-400" />
+            <div style={{ width: `${widget.nextGoal.nonePct}%` }} className="bg-slate-600" />
+            <div style={{ width: `${widget.nextGoal.awayPct}%` }} className="bg-sky-400" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (widget.kind === 'whatif_duel') {
+    const fmtD = (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(1)}%`;
+    return (
+      <div
+        onClick={() => onOpenMatch(widget.matchId)}
+        className="rounded-xl bg-slate-950/90 border border-amber-400/35 p-3.5 space-y-3 cursor-pointer hover:border-amber-400/60 transition-colors"
+      >
+        <div className="flex items-center justify-between text-[11px]">
+          <span className="font-extrabold text-amber-300">
+            ♟️ 沙盒变阵对位：{widget.homeNameZh} ({widget.homeFormation}) vs {widget.awayNameZh} ({widget.awayFormation})
+          </span>
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-[10px] font-bold">
+            <Lock className="w-2.5 h-2.5" />
+            正式预测不变：{widget.lockedPick}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2 text-center">
+          {[
+            { lbl: '沙盒主胜', v: widget.simProbs[0], d: widget.probDeltas[0], c: 'text-amber-300' },
+            { lbl: '沙盒平局', v: widget.simProbs[1], d: widget.probDeltas[1], c: 'text-slate-100' },
+            { lbl: '沙盒客胜', v: widget.simProbs[2], d: widget.probDeltas[2], c: 'text-sky-300' },
+          ].map((it) => (
+            <div key={it.lbl} className="rounded-lg bg-slate-900 border border-slate-800 p-2">
+              <div className="text-[10px] text-slate-400">{it.lbl}</div>
+              <div className={`text-sm font-mono font-extrabold ${it.c}`}>{it.v}%</div>
+              <div className="text-[10px] font-mono text-slate-500">偏移 {fmtD(it.d)}</div>
+            </div>
+          ))}
+        </div>
+
+        <div className="flex items-center justify-between text-[11px] text-slate-400">
+          <span>
+            模拟 xG：<strong className="text-slate-100 font-mono">{widget.simXg[0]} : {widget.simXg[1]}</strong>
+          </span>
+          <span>
+            沙盒倾向：<strong className="text-amber-300">{widget.simPick}</strong>
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  if (widget.kind === 'player_cards') {
+    return (
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        {widget.items.map((p) => (
+          <div
+            key={p.cardId}
+            onClick={() => onOpenCard(p.cardId)}
+            className="rounded-xl bg-slate-950/90 hover:bg-slate-950 border border-slate-800 hover:border-amber-400/50 p-2.5 flex items-center gap-3 cursor-pointer transition-all"
+          >
+            <div className="w-11 h-12 rounded-xl bg-gradient-to-b from-amber-400/20 to-slate-900 border border-amber-400/40 flex flex-col items-center justify-center shrink-0">
+              <span className="font-fut text-base font-bold text-amber-300 leading-none">
+                {p.ovr}
+              </span>
+              <span className="text-[9px] font-extrabold text-slate-300 mt-0.5">{p.position}</span>
+            </div>
+
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex items-center justify-between gap-1">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  {p.clubLogo && <img src={p.clubLogo} alt="" className="w-3.5 h-3.5 object-contain shrink-0" />}
+                  <span className="text-xs font-extrabold text-slate-100 truncate">{p.nameZh}</span>
+                </div>
+                {p.ovrDelta !== 0 && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold shrink-0 ${
+                      p.ovrDelta > 0
+                        ? 'bg-emerald-500/15 text-emerald-300'
+                        : 'bg-rose-500/15 text-rose-300'
+                    }`}
+                  >
+                    {p.ovrDelta > 0 ? `+${p.ovrDelta}` : p.ovrDelta}
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-4 gap-1">
+                {p.stats.map((st) => (
+                  <div
+                    key={st.label}
+                    className="rounded bg-slate-900 border border-slate-800/80 px-1 py-0.5 text-center"
+                  >
+                    <div className="text-[9px] text-slate-400">{st.label}</div>
+                    <div className="text-[11px] font-mono font-bold text-slate-100">{st.val}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  if (widget.kind === 'audit_kpis') {
+    return (
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        {[
+          {
+            label: '全季核对完场',
+            val: `${widget.totalReviewed} 场`,
+            sub: `含实盘冻结 ${widget.frozenCount} 场`,
+            tone: 'text-slate-100',
+          },
+          {
+            label: '校准后总错误率',
+            val: `${widget.calibratedErrPct}%`,
+            sub: `较基线 ${widget.baselineErrPct}% 显著压降`,
+            tone: 'text-emerald-300',
+          },
+          {
+            label: '稳胆翻车错误率',
+            val: `${widget.bankerErrPct}%`,
+            sub: `单选命中 ${widget.singlePrecPct}%`,
+            tone: 'text-amber-300',
+          },
+          {
+            label: '累计挽救失误',
+            val: `${widget.fixedCount} 场`,
+            sub: `大小球准度 ${widget.ouAccPct}%`,
+            tone: 'text-sky-300',
+          },
+        ].map((k) => (
+          <div key={k.label} className="rounded-xl bg-slate-950/90 border border-slate-800 p-2.5">
+            <div className="text-[10px] text-slate-400">{k.label}</div>
+            <div className={`font-fut text-lg font-bold mt-0.5 ${k.tone}`}>{k.val}</div>
+            <div className="text-[10px] text-slate-500 mt-0.5">{k.sub}</div>
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  return null;
 }
 
 export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
@@ -142,25 +451,12 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
   onOpenCard,
   onSwitchTab,
 }) => {
-  const [messages, setMessages] = useState<AgentChatMessage[]>(() => [
-    {
-      id: 'welcome',
-      role: 'assistant',
-      timestamp: new Date().toLocaleTimeString('zh-CN', { hour12: false }),
-      mode: 'local_tools',
-      content: [
-        '### 🤖 你好，我是足球大师 Agent 战术与量化副驾',
-        '> 🔒 **核心准则**：所有待赛正式 AI 胜率预测在开赛前硬锁定快照；你在这里发起的任何 **滚球推演** 或 **阵容变阵 What-If 试算** 均在独立沙盒运行，绝不污染赛前预测账本。',
-        '',
-        '- 支持查询 **本轮高置信稳胆 / 精选2串1 / 爆冷暗雷排查**',
-        '- 支持任意单场的 **阵型相克、主客分项、底层射正(xSOT)、战意与盘口深度拆解**',
-        '- 支持自然语言 **滚球态势推演**（如：`阿森纳 65分钟 0-1 落后滚球胜率与下一球概率`）与 **What-If 变阵/伤缺试算**',
-      ].join('\n'),
-    },
-  ]);
+  const [messages, setMessages] = useState<AgentChatMessage[]>([]);
   const [input, setInput] = useState<string>('');
   const [busy, setBusy] = useState<boolean>(false);
   const [showSettings, setShowSettings] = useState<boolean>(false);
+  const [showApiKey, setShowApiKey] = useState<boolean>(false);
+  const [dockRight, setDockRight] = useState<boolean>(false);
   const [llmCfg, setLlmCfg] = useState<AgentLlmConfig>(() => loadAgentLlmConfig());
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -174,6 +470,7 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
     const q = (rawText ?? input).trim();
     if (!q || busy) return;
     if (!rawText) setInput('');
+    setShowSettings(false);
 
     const userMsg: AgentChatMessage = {
       id: `u_${Date.now()}`,
@@ -193,6 +490,7 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
         timestamp: new Date().toLocaleTimeString('zh-CN', { hour12: false }),
         mode: reply.mode,
         toolTraces: reply.toolTraces,
+        visualWidget: reply.visualWidget,
         actions: reply.actions,
       };
       setMessages((prev) => [...prev, assistantMsg]);
@@ -212,22 +510,71 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
   if (!open) return null;
 
   const fm = dataContext.focusedMatch;
-  const quickPrompts = fm
-    ? [
-        `深度剖析 ${fm.homeNameZh} vs ${fm.awayNameZh} 的五维因子与经验纠偏`,
-        `假如 ${fm.awayNameZh} 改打 5-4-1 铁桶阵，${fm.homeNameZh} vs ${fm.awayNameZh} 胜率怎么变？`,
-        `模拟 ${fm.homeNameZh} vs ${fm.awayNameZh} 65分钟 0-1 落后时的滚球胜率与下一球概率`,
-        '本轮最稳的胆码和精选2串1有哪些？',
-        '帮我扫描本轮有哪些强队冷门暗雷场次？',
-      ]
-    : [
-        '本轮最稳的胆码和精选2串1有哪些？',
-        '帮我扫描本轮有哪些强队冷门暗雷与经验纠偏场次？',
-        '深度剖析阿森纳下一场比赛的五维战术与盘口信号',
-        '模拟皇马 68分钟 1-1 且客队少一人时的滚球胜率与下一球归属',
-        '帮我找英超速度 > 87 且本月总评上涨的边锋球员',
-        '审计本赛季 AI 复盘总账本准确率与四大核心错因',
-      ];
+  const hub = dataContext.hub;
+  const ledger = dataContext.reviewLedger;
+
+  const missionCards = [
+    {
+      icon: Trophy,
+      accent: 'text-emerald-400 bg-emerald-500/15 border-emerald-400/30',
+      title: '本轮高置信稳胆 & 2串1',
+      desc: '五维校准过滤后的精选胆码与串关组合',
+      prompt: '本轮最稳的胆码和精选2串1有哪些？',
+    },
+    {
+      icon: AlertTriangle,
+      accent: 'text-rose-400 bg-rose-500/15 border-rose-400/30',
+      title: '强队冷门暗雷扫描',
+      desc: '排查升赔退热、欧战疲劳与经验库纠偏场次',
+      prompt: '帮我扫描本轮有哪些强队冷门暗雷与经验纠偏场次？',
+    },
+    {
+      icon: Compass,
+      accent: 'text-amber-400 bg-amber-500/15 border-amber-400/30',
+      title: fm ? `${fm.homeNameZh} vs ${fm.awayNameZh} 五维透视` : '焦点战五维战术透视',
+      desc: '拆解阵型相克、底层射正(xSOT)与战意剪刀差',
+      prompt: fm
+        ? `深度剖析 ${fm.homeNameZh} vs ${fm.awayNameZh} 的五维因子与经验纠偏`
+        : '深度剖析阿森纳下一场比赛的五维战术与盘口信号',
+    },
+    {
+      icon: Radio,
+      accent: 'text-sky-400 bg-sky-500/15 border-sky-400/30',
+      title: '滚球动态胜率 & 下一球',
+      desc: '独立沙盒推演 68′ 1-1 红牌减员实时走势',
+      prompt: fm
+        ? `模拟 ${fm.homeNameZh} vs ${fm.awayNameZh} 68分钟 1-1 且客队少一人时的滚球胜率与下一球概率`
+        : '模拟皇马 68分钟 1-1 且客队少一人时的滚球胜率与下一球归属',
+    },
+    {
+      icon: Zap,
+      accent: 'text-purple-400 bg-purple-500/15 border-purple-400/30',
+      title: 'What-If 变阵/伤缺沙盘',
+      desc: '试算改打 5-4-1 铁桶阵对胜率与进球的冲击',
+      prompt: fm
+        ? `假如 ${fm.awayNameZh} 改打 5-4-1 铁桶阵，${fm.homeNameZh} vs ${fm.awayNameZh} 胜率怎么变？`
+        : '假如阿森纳下一场的对手改打 5-4-1 铁桶阵，模拟胜率怎么变？',
+    },
+    {
+      icon: Database,
+      accent: 'text-amber-400 bg-amber-500/15 border-amber-400/30',
+      title: '3100+ 球探卡库智搜',
+      desc: '筛选英超速度 >87 且本月涨分的边锋球星',
+      prompt: '帮我找英超速度 > 87 且本月总评上涨的边锋球员',
+    },
+  ];
+
+  const compactFollowUps = [
+    { label: '🏆 本轮稳胆', prompt: '本轮最稳的胆码和精选2串1有哪些？' },
+    { label: '🚨 冷门暗雷', prompt: '帮我扫描本轮有哪些强队冷门暗雷与经验纠偏场次？' },
+    {
+      label: '📡 68′滚球试算',
+      prompt: fm
+        ? `模拟 ${fm.homeNameZh} vs ${fm.awayNameZh} 68分钟 1-1 滚球胜率与下一球概率`
+        : '模拟皇马 68分钟 1-1 且客队少一人时的滚球胜率与下一球归属',
+    },
+    { label: '📊 准确率审计', prompt: '审计本赛季 AI 复盘总账本准确率与四大核心错因' },
+  ];
 
   const handleActionClick = (act: AgentActionLink) => {
     if (act.type === 'open_match') {
@@ -248,267 +595,421 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
     });
   };
 
+  const isLlmActive = Boolean(llmCfg.enabled && llmCfg.apiKey.trim());
+
   return (
-    <div className="fixed inset-0 z-[60] flex justify-end bg-black/60 backdrop-blur-sm" onClick={onClose}>
-      <aside
-        className="relative w-full max-w-xl h-full bg-[#090f1d] border-l border-slate-700/80 shadow-2xl flex flex-col"
+    <div
+      className={`fixed inset-0 z-[60] flex bg-black/75 backdrop-blur-sm ${
+        dockRight ? 'justify-end' : 'items-center justify-center p-3 sm:p-5'
+      }`}
+      onClick={onClose}
+    >
+      <div
+        className={`relative flex flex-col bg-[#0a101d] border border-slate-700/85 shadow-2xl overflow-hidden transition-all ${
+          dockRight
+            ? 'w-full max-w-xl h-full border-l'
+            : 'w-full max-w-3xl h-[86vh] max-h-[820px] rounded-2xl'
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="px-4 py-3.5 bg-gradient-to-r from-slate-950 via-[#101a30] to-slate-950 border-b border-slate-800 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-300 via-amber-500 to-amber-600 flex items-center justify-center shadow">
-              <Bot className="w-5 h-5 text-slate-950" />
+        {/* Top Command Header (Matches MatchAnalysisModal & Light/Dark Theme Tokens) */}
+        <div className="bg-gradient-to-r from-slate-950 via-[#10192e] to-slate-950 border-b border-slate-800 px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-300 via-amber-400 to-amber-600 flex items-center justify-center shadow-[0_4px_16px_rgba(245,158,11,0.3)] shrink-0">
+              <Bot className="w-5 h-5 text-slate-950 stroke-[2.3]" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-sm font-extrabold text-white">足球大师 Agent · 战术与滚球副驾</h3>
-                <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-[10px] font-bold">
-                  {llmCfg.enabled && llmCfg.apiKey ? 'LLM + 本地工具' : '本地多工具零延迟'}
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-fut text-base sm:text-lg font-bold tracking-wider text-white">
+                  FUT MASTER <span className="text-amber-400">AGENT</span>
+                </span>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-[10px] font-extrabold">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  {isLlmActive ? `${PROVIDER_PRESETS[llmCfg.provider].label} 增强` : '七维实盘引擎 · 零延迟'}
                 </span>
               </div>
-              <p className="text-[11px] text-slate-400 flex items-center gap-1">
-                <Lock className="w-3 h-3 text-emerald-400" />
-                直连实盘卡库与复盘账本 · 赛前锁定预测只读零污染
+              <p className="text-[11px] text-slate-400 truncate">
+                五维战术拆解 · 独立滚球态势 · What-If 变阵沙盘（赛前锁定预测只读保护）
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => setShowSettings((v) => !v)}
-              className={`p-1.5 rounded-lg border text-xs cursor-pointer transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
                 showSettings
-                  ? 'bg-amber-400/20 border-amber-400/50 text-amber-300'
-                  : 'bg-slate-900 border-slate-800 text-slate-300 hover:text-white'
+                  ? 'bg-amber-400 text-slate-950 border-amber-400'
+                  : 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-300'
               }`}
-              title="配置可选外部大模型 API (DeepSeek / 火山方舟 / Gemini)"
+              title="切换本地实盘引擎或接入外部大模型 API"
             >
-              <Settings className="w-4 h-4" />
+              <Settings2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">引擎</span>
             </button>
+
+            {messages.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setMessages([])}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-300 cursor-pointer"
+                title="返回指挥舱首页"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">重置</span>
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={() => setMessages((prev) => prev.slice(0, 1))}
-              className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-400 hover:text-rose-300 cursor-pointer"
-              title="清空对话历史"
+              onClick={() => setDockRight((v) => !v)}
+              className="hidden md:inline-flex p-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 cursor-pointer"
+              title={dockRight ? '切换为居中宽屏指挥舱' : '停靠至右侧边栏（边看列表边推演）'}
             >
-              <Trash2 className="w-4 h-4" />
+              {dockRight ? <Square className="w-4 h-4" /> : <PanelRight className="w-4 h-4" />}
             </button>
+
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-400 hover:text-white cursor-pointer"
+              className="p-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-400 hover:text-white cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* Optional BYOK LLM Configuration Drawer */}
+        {/* Clean Collapsible Engine Selector (Hides API inputs unless LLM mode is enabled!) */}
         {showSettings && (
-          <div className="p-3.5 bg-slate-950 border-b border-slate-800 space-y-2.5 text-xs shrink-0">
-            <div className="flex items-center justify-between">
-              <span className="font-extrabold text-amber-300">
-                ⚙️ 可选大模型推理增强（密钥仅保存在本地浏览器）
-              </span>
-              <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={llmCfg.enabled}
-                  onChange={(e) => updateConfig({ enabled: e.target.checked })}
-                  className="accent-amber-400"
-                />
-                <span className="text-slate-200 font-bold">启用外部 LLM 润色推理</span>
-              </label>
+          <div className="px-4 sm:px-5 py-3.5 bg-slate-950 border-b border-slate-800 space-y-3 text-xs shrink-0">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => updateConfig({ enabled: false })}
+                className={`text-left rounded-xl p-3 border cursor-pointer transition-all ${
+                  !llmCfg.enabled
+                    ? 'bg-amber-400/15 border-amber-400 text-slate-100'
+                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:border-slate-700'
+                }`}
+              >
+                <div className="flex items-center justify-between font-extrabold text-xs">
+                  <span className="text-amber-300">⚡ 本地七维实盘引擎（推荐）</span>
+                  {!llmCfg.enabled && <CheckCircle2 className="w-4 h-4 text-amber-400" />}
+                </div>
+                <p className="text-[11px] text-slate-400 mt-1">
+                  免配置 API Key，毫秒级直连本地赛事库、角色卡与复盘账本生成可视化战术卡片。
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => updateConfig({ enabled: true })}
+                className={`text-left rounded-xl p-3 border cursor-pointer transition-all ${
+                  llmCfg.enabled
+                    ? 'bg-sky-500/15 border-sky-400 text-slate-100'
+                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:border-slate-700'
+                }`}
+              >
+                <div className="flex items-center justify-between font-extrabold text-xs">
+                  <span className="text-sky-300">✨ 外部大模型深度润色 (BYOK)</span>
+                  {llmCfg.enabled && <CheckCircle2 className="w-4 h-4 text-sky-400" />}
+                </div>
+                <p className="text-[11px] text-slate-400 mt-1">
+                  先由本地工具提取精确数据防幻觉，再调用 DeepSeek / 火山方舟 / Gemini 深度推理。
+                </p>
+              </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="text-[10px] text-slate-400">服务商预设</label>
-                <select
-                  value={llmCfg.provider}
-                  onChange={(e) => {
-                    const p = e.target.value as AgentLlmConfig['provider'];
-                    const preset = PROVIDER_PRESETS[p];
-                    updateConfig({
-                      provider: p,
-                      baseUrl: preset.baseUrl,
-                      model: preset.model,
-                    });
-                  }}
-                  className="w-full mt-0.5 px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200"
-                >
-                  {Object.entries(PROVIDER_PRESETS).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="text-[10px] text-slate-400">模型名 / Endpoint ID</label>
-                <input
-                  type="text"
-                  value={llmCfg.model}
-                  onChange={(e) => updateConfig({ model: e.target.value })}
-                  className="w-full mt-0.5 px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 font-mono text-[11px]"
-                />
-              </div>
-            </div>
+            {llmCfg.enabled && (
+              <div className="rounded-xl bg-slate-900 border border-slate-800 p-3 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400">模型服务商</label>
+                  <select
+                    value={llmCfg.provider}
+                    onChange={(e) => {
+                      const p = e.target.value as AgentLlmConfig['provider'];
+                      const preset = PROVIDER_PRESETS[p];
+                      updateConfig({ provider: p, baseUrl: preset.baseUrl, model: preset.model });
+                    }}
+                    className="w-full mt-1 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-200 text-xs"
+                  >
+                    {Object.entries(PROVIDER_PRESETS).map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {v.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <div>
-                <label className="text-[10px] text-slate-400">API Base URL</label>
-                <input
-                  type="text"
-                  value={llmCfg.baseUrl}
-                  onChange={(e) => updateConfig({ baseUrl: e.target.value })}
-                  className="w-full mt-0.5 px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 font-mono text-[11px]"
-                />
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400">模型 / 接入点 ID</label>
+                  <input
+                    type="text"
+                    value={llmCfg.model}
+                    onChange={(e) => updateConfig({ model: e.target.value })}
+                    className="w-full mt-1 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-200 font-mono text-[11px]"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400">
+                    API Key（仅存本地浏览器）
+                  </label>
+                  <div className="relative mt-1">
+                    <input
+                      type={showApiKey ? 'text' : 'password'}
+                      value={llmCfg.apiKey}
+                      onChange={(e) => updateConfig({ apiKey: e.target.value })}
+                      placeholder="填入密钥即可生效..."
+                      className="w-full pl-2.5 pr-8 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-200 font-mono text-[11px]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowApiKey((v) => !v)}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 cursor-pointer"
+                    >
+                      {showApiKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                </div>
               </div>
-              <div>
-                <label className="text-[10px] text-slate-400">API Key（未填则默认用本地工具引擎）</label>
-                <input
-                  type="password"
-                  value={llmCfg.apiKey}
-                  onChange={(e) => updateConfig({ apiKey: e.target.value })}
-                  placeholder="sk-..."
-                  className="w-full mt-0.5 px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 font-mono text-[11px]"
-                />
-              </div>
-            </div>
+            )}
           </div>
         )}
 
-        {/* Active Match Context Pill */}
+        {/* Active Match Context Strip (when invoked from a specific match) */}
         {fm && (
-          <div className="px-4 py-2 bg-amber-400/10 border-b border-amber-400/25 flex items-center justify-between text-[11px] shrink-0">
-            <span className="text-amber-200 truncate">
-              当前挂载焦点赛事：<strong>{fm.issueCode} {fm.homeNameZh} vs {fm.awayNameZh}</strong>（赛前预测：{fm.prediction.pickLabel}）
-            </span>
+          <div className="px-4 sm:px-5 py-2 bg-slate-950/90 border-b border-slate-800 flex items-center justify-between gap-2 text-xs shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              {fm.homeLogo && <img src={fm.homeLogo} alt="" className="w-4 h-4 object-contain shrink-0" />}
+              <span className="font-bold text-slate-200 truncate">
+                当前挂载焦点战：{fm.issueCode} {fm.homeNameZh} vs {fm.awayNameZh}
+              </span>
+              <span className="px-2 py-0.5 rounded bg-amber-400/15 border border-amber-400/35 text-amber-300 text-[10px] font-extrabold shrink-0">
+                赛前锁定：{fm.prediction.pickLabel}
+              </span>
+            </div>
             <button
               type="button"
               onClick={() => onOpenMatch(fm.id)}
-              className="text-amber-300 font-bold hover:underline shrink-0 ml-2 cursor-pointer"
+              className="text-[11px] font-bold text-amber-400 hover:underline shrink-0 cursor-pointer"
             >
-              查看弹窗 →
+              打开11v11弹窗 →
             </button>
           </div>
         )}
 
-        {/* Messages Stream */}
-        <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-4">
-          {messages.map((msg) => (
-            <div
-              key={msg.id}
-              className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
-            >
-              <div
-                className={`max-w-[94%] rounded-2xl p-3.5 space-y-2.5 ${
-                  msg.role === 'user'
-                    ? 'bg-amber-400 text-slate-950 font-bold text-xs shadow'
-                    : 'bg-slate-900/95 border border-slate-800 text-slate-200 shadow-lg'
-                }`}
-              >
-                {msg.role === 'assistant' && msg.toolTraces && msg.toolTraces.length > 0 && (
-                  <div className="space-y-1 pb-2 border-b border-slate-800/80">
-                    {msg.toolTraces.map((tr, idx) => (
-                      <div
-                        key={idx}
-                        className="flex items-start gap-1.5 text-[10px] text-sky-300 bg-sky-950/40 border border-sky-500/25 rounded-lg px-2 py-1"
-                      >
-                        <Wrench className="w-3 h-3 text-sky-400 shrink-0 mt-0.5" />
-                        <div>
-                          <strong>{tr.labelZh}：</strong>
-                          <span className="text-slate-300">{tr.summaryZh}</span>
-                        </div>
+        {/* Main Workspace Body */}
+        <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+          {messages.length === 0 ? (
+            /* Clean Zero-State Command Dashboard (No ugly wall of bullets or scrollbars!) */
+            <div className="space-y-4">
+              {/* Live Data Telemetry Ribbon */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {[
+                  {
+                    icon: Activity,
+                    label: '五维校准待赛',
+                    value: `${hub?.upcomingCount ?? 0} 场`,
+                    tone: 'text-amber-300',
+                  },
+                  {
+                    icon: BarChart3,
+                    label: '复盘校准错率',
+                    value: `${ledger?.walkForwardValidation?.calibratedErrorRatePct ?? 30.6}%`,
+                    tone: 'text-emerald-300',
+                  },
+                  {
+                    icon: Database,
+                    label: '动态球探卡库',
+                    value: `${dataContext.cards.length.toLocaleString()} 卡`,
+                    tone: 'text-sky-300',
+                  },
+                  {
+                    icon: ShieldCheck,
+                    label: '赛前预测保护',
+                    value: '开赛硬锁定',
+                    tone: 'text-emerald-300',
+                  },
+                ].map((st) => {
+                  const Icon = st.icon;
+                  return (
+                    <div
+                      key={st.label}
+                      className="rounded-xl bg-slate-900/90 border border-slate-800 px-3 py-2.5 flex items-center gap-2.5"
+                    >
+                      <Icon className={`w-4 h-4 shrink-0 ${st.tone}`} />
+                      <div className="min-w-0">
+                        <div className="text-[10px] text-slate-400 truncate">{st.label}</div>
+                        <div className={`font-fut text-sm font-bold ${st.tone}`}>{st.value}</div>
                       </div>
-                    ))}
-                  </div>
-                )}
-
-                {msg.role === 'user' ? (
-                  <div>{msg.content}</div>
-                ) : (
-                  <FormattedAgentMarkdown text={msg.content} />
-                )}
-
-                {msg.role === 'assistant' && msg.actions && msg.actions.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 pt-2 border-t border-slate-800/80">
-                    {msg.actions.map((act, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => handleActionClick(act)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-amber-400/35 text-amber-300 text-[11px] font-bold cursor-pointer transition-colors"
-                      >
-                        <span>{act.label}</span>
-                        <ArrowUpRight className="w-3 h-3" />
-                      </button>
-                    ))}
-                  </div>
-                )}
+                    </div>
+                  );
+                })}
               </div>
-              <span className="text-[10px] text-slate-500 mt-1 px-1 flex items-center gap-1">
-                {msg.role === 'assistant' && msg.mode === 'llm_grounded' && (
-                  <CheckCircle2 className="w-2.5 h-2.5 text-emerald-400" />
-                )}
-                {msg.timestamp}
-              </span>
-            </div>
-          ))}
 
-          {busy && (
-            <div className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-2xl bg-slate-900 border border-slate-800 text-xs text-sky-300">
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              正在检索实盘数据库并执行战术推演…
+              {/* 2x3 Visual Mission Cards Grid */}
+              <div>
+                <div className="flex items-center justify-between mb-2.5">
+                  <span className="text-xs font-extrabold text-slate-200 flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                    选择战术推演指令（或直接在下方输入任意球队/比分/阵容问题）
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {missionCards.map((mc) => {
+                    const Icon = mc.icon;
+                    return (
+                      <button
+                        key={mc.title}
+                        type="button"
+                        onClick={() => void handleSend(mc.prompt)}
+                        className="group text-left rounded-xl bg-slate-900/90 hover:bg-slate-900 border border-slate-800 hover:border-amber-400/55 p-3.5 flex items-start gap-3 cursor-pointer transition-all"
+                      >
+                        <div
+                          className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${mc.accent}`}
+                        >
+                          <Icon className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-xs font-extrabold text-slate-100 group-hover:text-amber-300 transition-colors truncate">
+                              {mc.title}
+                            </span>
+                            <ArrowUpRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-amber-400 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform shrink-0" />
+                          </div>
+                          <p className="text-[11px] text-slate-400 mt-0.5 line-clamp-1">
+                            {mc.desc}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          ) : (
+            /* Active Conversation Stream */
+            <div className="space-y-4">
+              {messages.map((msg) => (
+                <div
+                  key={msg.id}
+                  className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
+                >
+                  {msg.role === 'user' ? (
+                    <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-amber-400/15 border border-amber-400/40 px-4 py-2.5 text-xs font-bold text-slate-100 shadow-sm">
+                      {msg.content}
+                    </div>
+                  ) : (
+                    <div className="w-full rounded-2xl bg-slate-900/95 border border-slate-800 p-4 space-y-3 shadow-md">
+                      {/* Compact Tool Trace Pills */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/80">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-amber-300">
+                            <Bot className="w-3.5 h-3.5" />
+                            大师 Agent
+                          </span>
+                          {(msg.toolTraces || []).map((tr, idx) => (
+                            <span
+                              key={idx}
+                              title={tr.summaryZh}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-950 border border-slate-800 text-[10px] font-semibold text-sky-300"
+                            >
+                              ⚡ {tr.labelZh}
+                            </span>
+                          ))}
+                        </div>
+                        <span className="text-[10px] font-mono text-slate-500">{msg.timestamp}</span>
+                      </div>
+
+                      {/* Rich Structured Visual Widget (Match Cards / In-Play Gauge / Scout Cards / KPIs) */}
+                      {msg.visualWidget && (
+                        <AgentVisualRenderer
+                          widget={msg.visualWidget}
+                          onOpenMatch={onOpenMatch}
+                          onOpenCard={onOpenCard}
+                        />
+                      )}
+
+                      {/* Concise Analytical Readout */}
+                      {msg.content && <FormattedAgentMarkdown text={msg.content} />}
+
+                      {/* Clean Action Links */}
+                      {msg.actions && msg.actions.length > 0 && (
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          {msg.actions.map((act, idx) => (
+                            <button
+                              key={idx}
+                              type="button"
+                              onClick={() => handleActionClick(act)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-amber-400/40 text-amber-300 text-[11px] font-extrabold cursor-pointer transition-colors"
+                            >
+                              <span>{act.label}</span>
+                              <ArrowUpRight className="w-3.5 h-3.5" />
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+
+              {busy && (
+                <div className="inline-flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-slate-900 border border-slate-800 text-xs font-semibold text-sky-300">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  正在调取实盘数据库执行战术推演…
+                </div>
+              )}
             </div>
           )}
         </div>
 
-        {/* Quick Prompts + Input Box */}
-        <div className="p-3.5 bg-slate-950 border-t border-slate-800 space-y-2.5 shrink-0">
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-            <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-            {quickPrompts.map((qp) => (
-              <button
-                key={qp}
-                type="button"
-                onClick={() => void handleSend(qp)}
-                disabled={busy}
-                className="px-2.5 py-1 rounded-full bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-[11px] text-slate-300 hover:text-amber-300 whitespace-nowrap cursor-pointer shrink-0 transition-colors"
-              >
-                {qp}
-              </button>
-            ))}
-          </div>
+        {/* Clean Unified Bottom Input Bar (Zero Ugly Horizontal Scrollbar!) */}
+        <div className="px-4 sm:px-5 py-3.5 bg-slate-950/95 border-t border-slate-800 space-y-2.5 shrink-0">
+          {messages.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {compactFollowUps.map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  onClick={() => void handleSend(item.prompt)}
+                  disabled={busy}
+                  className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-amber-400/45 text-[11px] font-semibold text-slate-300 hover:text-amber-300 cursor-pointer transition-colors"
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          )}
 
           <form
             onSubmit={(e) => {
               e.preventDefault();
               void handleSend();
             }}
-            className="flex items-center gap-2"
+            className="flex items-center gap-2 rounded-xl bg-slate-900 border border-slate-700 focus-within:border-amber-400 px-2.5 py-1.5 transition-colors"
           >
             <input
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="问任何比赛战术、冷门暗雷、65'滚球胜率、或假如某主力缺阵..."
-              className="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 focus:border-amber-400 focus:outline-none text-xs text-white placeholder:text-slate-500"
+              placeholder="输入任意对阵、滚球场景（如：巴萨 70分钟 1-1）或变阵试算（如：皇马改打 4-3-3）..."
+              className="flex-1 bg-transparent px-1.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
             />
             <button
               type="submit"
               disabled={busy || !input.trim()}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-slate-950 font-extrabold text-xs cursor-pointer transition-colors shrink-0"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-slate-950 font-extrabold text-xs cursor-pointer transition-colors shrink-0"
             >
               <Send className="w-3.5 h-3.5" />
-              推演
+              <span>推演</span>
             </button>
           </form>
         </div>
-      </aside>
+      </div>
     </div>
   );
 };
