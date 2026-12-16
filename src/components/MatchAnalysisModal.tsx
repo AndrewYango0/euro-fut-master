@@ -32,6 +32,7 @@ import {
   OfficialMatchLineupSnapshot,
   OfficialPlayerMatchMeta,
   SimOutcomeCode,
+  TeamFormationsDataset,
   UserMatchReviewNote,
 } from '../types/football';
 import { buildBestLineupForClub } from '../utils/lineupBuilder';
@@ -73,6 +74,7 @@ interface MatchAnalysisModalProps {
   onJumpToReviewCenter?: (dateBj?: string) => void;
   lastPredictionTimeInfo?: ResolvedPredictionTimeInfo | null;
   onLineupBadgeUpdate?: (badge: MatchLineupBadgeInfo) => void;
+  teamFormations?: TeamFormationsDataset | null;
 }
 
 type ModalTab = 'lineup' | 'h2h' | 'odds' | 'events' | 'review';
@@ -120,6 +122,7 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
   onJumpToReviewCenter,
   lastPredictionTimeInfo,
   onLineupBadgeUpdate,
+  teamFormations,
 }) => {
   const [activeTab, setActiveTab] = useState<ModalTab>('lineup');
   const [sameVenueOnly, setSameVenueOnly] = useState<boolean>(false);
@@ -263,13 +266,38 @@ export const MatchAnalysisModal: React.FC<MatchAnalysisModalProps> = ({
     [cards, match]
   );
 
+  const homeFormationProfile = useMemo(
+    () =>
+      match && teamFormations
+        ? teamFormations.clubs.find((c) => c.clubId === match.homeClubId) || null
+        : null,
+    [teamFormations, match]
+  );
+  const awayFormationProfile = useMemo(
+    () =>
+      match && teamFormations
+        ? teamFormations.clubs.find((c) => c.clubId === match.awayClubId) || null
+        : null,
+    [teamFormations, match]
+  );
+
   const homeLineup = useMemo(
-    () => buildBestLineupForClub(homeSquad, homeCoach?.formation || homeClub?.formation),
-    [homeSquad, homeCoach, homeClub]
+    () =>
+      buildBestLineupForClub(
+        homeSquad,
+        homeCoach?.formation || homeClub?.formation,
+        homeFormationProfile
+      ),
+    [homeSquad, homeCoach, homeClub, homeFormationProfile]
   );
   const awayLineup = useMemo(
-    () => buildBestLineupForClub(awaySquad, awayCoach?.formation || awayClub?.formation),
-    [awaySquad, awayCoach, awayClub]
+    () =>
+      buildBestLineupForClub(
+        awaySquad,
+        awayCoach?.formation || awayClub?.formation,
+        awayFormationProfile
+      ),
+    [awaySquad, awayCoach, awayClub, awayFormationProfile]
   );
 
   // H2H, Recent Form, and Upcoming Congestion Schedule

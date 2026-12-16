@@ -1081,6 +1081,7 @@ export const App: React.FC = () => {
                 cards={currentDataset.cards}
                 clubs={currentDataset.clubs}
                 leagues={currentDataset.leagues}
+                teamFormations={teamFormations}
                 boardPrefs={prefs.tacticalBoard}
                 onUpdateBoardPrefs={updateTacticalBoardPrefs}
                 onSelectCard={setActiveCard}
@@ -1236,6 +1237,7 @@ export const App: React.FC = () => {
               : null
           }
           onLineupBadgeUpdate={handleLineupBadgeUpdate}
+          teamFormations={teamFormations}
         />
       )}
 

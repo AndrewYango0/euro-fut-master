@@ -52,9 +52,19 @@ jobs:
             git fetch --depth=1 origin data-live
             if git cat-file -e FETCH_HEAD:public/data/ai_review_ledger.json 2>/dev/null && git cat-file -e FETCH_HEAD:public/data/team_formations.json 2>/dev/null; then
               TMP_LOGS=""
+              TMP_HIST=""
+              TMP_TF=""
               if ! git cat-file -e FETCH_HEAD:public/data/system_logs.json 2>/dev/null && [ -f public/data/system_logs.json ]; then
                 TMP_LOGS="$(mktemp)"
                 cp public/data/system_logs.json "$TMP_LOGS"
+              fi
+              if ! git cat-file -e FETCH_HEAD:public/data/historical_lineups.json 2>/dev/null && [ -f public/data/historical_lineups.json ]; then
+                TMP_HIST="$(mktemp)"
+                cp public/data/historical_lineups.json "$TMP_HIST"
+                if [ -f public/data/team_formations.json ]; then
+                  TMP_TF="$(mktemp)"
+                  cp public/data/team_formations.json "$TMP_TF"
+                fi
               fi
               rm -rf public/data
               git checkout FETCH_HEAD -- public/data
@@ -63,6 +73,16 @@ jobs:
                 rm -f "$TMP_LOGS"
                 python3 -c "import json; p='public/data/index.json'; d=json.load(open(p,encoding='utf-8')); l=json.load(open('public/data/system_logs.json',encoding='utf-8')); d['systemLogsGeneratedAt']=l.get('generatedAt'); open(p,'w',encoding='utf-8').write(json.dumps(d,ensure_ascii=False,indent=2))"
                 echo "Preserved fresh origin/data-live snapshots and seeded system_logs.json from main."
+              fi
+              if [ -n "$TMP_HIST" ]; then
+                cp "$TMP_HIST" public/data/historical_lineups.json
+                rm -f "$TMP_HIST"
+                if [ -n "$TMP_TF" ]; then
+                  cp "$TMP_TF" public/data/team_formations.json
+                  rm -f "$TMP_TF"
+                fi
+                python3 -c "import json; p='public/data/index.json'; d=json.load(open(p,encoding='utf-8')); h=json.load(open('public/data/historical_lineups.json',encoding='utf-8')); d['historicalLineupsGeneratedAt']=h.get('generatedAt'); d['teamFormationsGeneratedAt']=h.get('generatedAt'); open(p,'w',encoding='utf-8').write(json.dumps(d,ensure_ascii=False,indent=2))"
+                echo "Seeded historical_lineups.json and full-season team_formations.json from main."
               fi
             else
               echo "origin/data-live lacks latest derived snapshots; preserving new snapshots from main."
@@ -149,7 +169,7 @@ jobs:
           NEEDS_REVIEW_SEED=0
           if [ "$BRANCH_EXISTS" = "1" ]; then
             git fetch --depth=1 origin data-live
-            if ! git cat-file -e FETCH_HEAD:public/data/ai_review_ledger.json 2>/dev/null || ! git cat-file -e FETCH_HEAD:public/data/team_formations.json 2>/dev/null || ! git cat-file -e FETCH_HEAD:public/data/system_logs.json 2>/dev/null; then
+            if ! git cat-file -e FETCH_HEAD:public/data/ai_review_ledger.json 2>/dev/null || ! git cat-file -e FETCH_HEAD:public/data/team_formations.json 2>/dev/null || ! git cat-file -e FETCH_HEAD:public/data/system_logs.json 2>/dev/null || ! git cat-file -e FETCH_HEAD:public/data/historical_lineups.json 2>/dev/null; then
               NEEDS_REVIEW_SEED=1
             fi
           fi

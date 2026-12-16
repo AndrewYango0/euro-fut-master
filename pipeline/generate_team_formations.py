@@ -52,6 +52,94 @@ from system_logger import (  # noqa: E402
 
 COMPACT_LINEUP_CACHE_DIR = CACHE_DIR / "espn" / "lineups_compact"
 LEGACY_SUMMARY_CACHE_DIR = CACHE_DIR / "espn" / "summaries"
+HISTORICAL_LINEUPS_FILE = OUTPUT_DIR / "historical_lineups.json"
+
+
+def _inflate_compact_player(p: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": p.get("id", ""),
+        "n": p.get("n", ""),
+        "j": p.get("j", ""),
+        "p": p.get("p", ""),
+        "fp": p.get("fp"),
+        "st": int(p.get("st", 0)),
+        "si": int(p.get("si", 0)),
+        "so": int(p.get("so", 0)),
+        "inM": p.get("inM"),
+        "outM": p.get("outM"),
+        "g": int(p.get("g", 0)),
+        "a": int(p.get("a", 0)),
+        "yc": int(p.get("yc", 0)),
+        "rc": int(p.get("rc", 0)),
+    }
+
+
+def _deflate_compact_player(p: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "id": p.get("id", ""),
+        "n": p.get("n", ""),
+        "j": p.get("j", ""),
+        "p": p.get("p", ""),
+    }
+    if p.get("fp") is not None:
+        out["fp"] = p["fp"]
+    if p.get("st"):
+        out["st"] = 1
+    if p.get("si"):
+        out["si"] = 1
+    if p.get("so"):
+        out["so"] = 1
+    if p.get("inM") is not None:
+        out["inM"] = p["inM"]
+    if p.get("outM") is not None:
+        out["outM"] = p["outM"]
+    if p.get("g"):
+        out["g"] = int(p["g"])
+    if p.get("a"):
+        out["a"] = int(p["a"])
+    if p.get("yc"):
+        out["yc"] = int(p["yc"])
+    if p.get("rc"):
+        out["rc"] = int(p["rc"])
+    return out
+
+
+def load_historical_lineups_archive(archive_path: Path = HISTORICAL_LINEUPS_FILE) -> dict[str, dict[str, Any]]:
+    """Loads persisted official starting lineups from `public/data/historical_lineups.json`."""
+    if not archive_path.exists():
+        return {}
+    try:
+        raw = json.loads(archive_path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    items = raw.get("matches") if isinstance(raw, dict) else None
+    if not isinstance(items, list):
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    for item in items:
+        if not isinstance(item, dict) or not item.get("matchId") or not item.get("sides"):
+            continue
+        sides = []
+        for s in item["sides"]:
+            if not isinstance(s, dict):
+                continue
+            sides.append(
+                {
+                    "homeAway": s.get("homeAway", ""),
+                    "teamId": str(s.get("teamId") or ""),
+                    "teamName": str(s.get("teamName") or ""),
+                    "formation": s.get("formation"),
+                    "players": [_inflate_compact_player(p) for p in (s.get("players") or []) if isinstance(p, dict)],
+                }
+            )
+        if sides:
+            mid = str(item["matchId"])
+            out[mid] = {
+                "matchId": mid,
+                "leagueId": str(item.get("leagueId") or ""),
+                "sides": sides,
+            }
+    return out
 
 # Canonical pitch templates: each slot is (role, group, side, preferred_espn_codes, x, y)
 # y=11 is attacking striker top; y=90 is own goalkeeper bottom.
@@ -577,7 +665,13 @@ def compact_roster_side(node: dict[str, Any] | None) -> dict[str, Any] | None:
     }
 
 
-def fetch_or_load_compact_lineup(league_id: str, match_id: str, refresh: bool = False) -> dict[str, Any] | None:
+def fetch_or_load_compact_lineup(
+    league_id: str,
+    match_id: str,
+    refresh: bool = False,
+    archive_map: dict[str, dict[str, Any]] | None = None,
+) -> tuple[dict[str, Any] | None, str]:
+    """Returns (compact_lineup_or_none, source_tag: 'cache' | 'archive' | 'network' | 'miss')."""
     COMPACT_LINEUP_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     compact_path = COMPACT_LINEUP_CACHE_DIR / f"{league_id}_{match_id}.json"
 
@@ -585,9 +679,21 @@ def fetch_or_load_compact_lineup(league_id: str, match_id: str, refresh: bool = 
         try:
             data = json.loads(compact_path.read_text(encoding="utf-8"))
             if isinstance(data, dict) and data.get("sides"):
-                return data
+                return data, "cache"
         except Exception:
             pass
+
+    if archive_map and not refresh:
+        archived = archive_map.get(str(match_id))
+        if isinstance(archived, dict) and archived.get("sides"):
+            try:
+                compact_path.write_text(
+                    json.dumps(archived, ensure_ascii=False, separators=(",", ":")),
+                    encoding="utf-8",
+                )
+            except Exception:
+                pass
+            return archived, "archive"
 
     # Check if full legacy summary cache already exists locally
     legacy_path = LEGACY_SUMMARY_CACHE_DIR / f"{league_id}_{match_id}.json"
@@ -598,12 +704,14 @@ def fetch_or_load_compact_lineup(league_id: str, match_id: str, refresh: bool = 
         except Exception:
             raw_summary = None
 
+    from_network = False
     if raw_summary is None:
         url = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{league_id}/summary?event={match_id}"
         try:
             raw_summary = fetch_url_json(url, retries=3, timeout=15)
+            from_network = True
         except Exception:
-            return None
+            return None, "miss"
 
     rosters = raw_summary.get("rosters") or []
     sides: list[dict[str, Any]] = []
@@ -613,7 +721,7 @@ def fetch_or_load_compact_lineup(league_id: str, match_id: str, refresh: bool = 
             sides.append(comp)
 
     if not sides:
-        return None
+        return None, "miss"
 
     payload = {
         "matchId": match_id,
@@ -621,7 +729,7 @@ def fetch_or_load_compact_lineup(league_id: str, match_id: str, refresh: bool = 
         "sides": sides,
     }
     compact_path.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    return payload
+    return payload, ("network" if from_network else "cache")
 
 
 def score_player_for_slot(espn_code: str, card_pos: str, slot: dict[str, Any]) -> float:
@@ -971,6 +1079,11 @@ def build_team_formations(refresh: bool = False, max_workers: int = 16) -> None:
     post_matches = [m for m in hub_data["matches"] if m.get("status") == "post"]
     post_matches.sort(key=lambda m: (m.get("kickoffUtc") or "", m.get("id") or ""))
 
+    # Load permanent git-tracked historical official lineups archive so cold runs skip redundant ESPN calls
+    archive_map = load_historical_lineups_archive(HISTORICAL_LINEUPS_FILE)
+    if archive_map:
+        print(f"[TeamFormations] Loaded {len(archive_map)} archived official lineups from {HISTORICAL_LINEUPS_FILE.name}.")
+
     print(
         f"[TeamFormations] Fetching/loading official ESPN rosters for {len(post_matches)} completed matches "
         f"(workers={max_workers}, refresh={refresh})..."
@@ -978,16 +1091,24 @@ def build_team_formations(refresh: bool = False, max_workers: int = 16) -> None:
 
     lineup_by_match_id: dict[str, dict[str, Any]] = {}
     failed_count = 0
+    source_counter: Counter[str] = Counter()
 
-    def _task(m: dict[str, Any]) -> tuple[str, dict[str, Any] | None]:
-        return m["id"], fetch_or_load_compact_lineup(m["leagueId"], m["id"], refresh=refresh)
+    def _task(m: dict[str, Any]) -> tuple[str, dict[str, Any] | None, str]:
+        res, src = fetch_or_load_compact_lineup(
+            m["leagueId"],
+            m["id"],
+            refresh=refresh,
+            archive_map=archive_map,
+        )
+        return m["id"], res, src
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
         futures = [pool.submit(_task, m) for m in post_matches]
         done = 0
         for fut in concurrent.futures.as_completed(futures):
             done += 1
-            mid, res = fut.result()
+            mid, res, src = fut.result()
+            source_counter[src] += 1
             if res:
                 lineup_by_match_id[mid] = res
             else:
@@ -995,7 +1116,9 @@ def build_team_formations(refresh: bool = False, max_workers: int = 16) -> None:
             if done % 100 == 0 or done == len(post_matches):
                 print(
                     f"  [TeamFormations] Progress: {done}/{len(post_matches)} "
-                    f"(loaded={len(lineup_by_match_id)}, missing={failed_count}, {time.time() - t0:.1f}s)"
+                    f"(loaded={len(lineup_by_match_id)}, net={source_counter['network']}, "
+                    f"cache={source_counter['cache']}, archive={source_counter['archive']}, "
+                    f"missing={failed_count}, {time.time() - t0:.1f}s)"
                 )
 
     # Helper to match ESPN roster player -> FutCard
@@ -1520,9 +1643,9 @@ def build_team_formations(refresh: bool = False, max_workers: int = 16) -> None:
             )[:5]
         ]
 
-        # Keep last 6 matches (newest first) without internal starterKeys
+        # Keep ALL season completed matches (newest first) so every match's real starting XI is archived & viewable
         recent_matches_clean = []
-        for rec in reversed(records[-6:]):
+        for rec in reversed(records):
             recent_matches_clean.append(
                 {
                     "matchId": rec["matchId"],
@@ -1658,9 +1781,58 @@ def build_team_formations(refresh: bool = False, max_workers: int = 16) -> None:
     out_file.parent.mkdir(parents=True, exist_ok=True)
     out_file.write_text(json.dumps(dataset, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
-    # Stamp teamFormationsGeneratedAt into index.json
+    # Persist permanent, lossless archive of ALL completed matches' official starting lineups
+    # so the complete 705+ match lineup history is stored permanently in public/data/historical_lineups.json
+    archived_match_entries: list[dict[str, Any]] = []
+    for m in post_matches:
+        mid = m["id"]
+        lu = lineup_by_match_id.get(mid)
+        if not lu:
+            continue
+        deflated_sides = []
+        for s in lu.get("sides") or []:
+            deflated_sides.append(
+                {
+                    "homeAway": s.get("homeAway", ""),
+                    "teamId": s.get("teamId", ""),
+                    "teamName": s.get("teamName", ""),
+                    "formation": s.get("formation"),
+                    "players": [_deflate_compact_player(p) for p in (s.get("players") or [])],
+                }
+            )
+        archived_match_entries.append(
+            {
+                "matchId": mid,
+                "leagueId": m["leagueId"],
+                "leagueName": m["leagueName"],
+                "dateBj": m.get("dateBj", ""),
+                "roundLabel": m.get("roundLabel", ""),
+                "homeClubId": m["homeClubId"],
+                "homeNameZh": m.get("homeNameZh", ""),
+                "awayClubId": m["awayClubId"],
+                "awayNameZh": m.get("awayNameZh", ""),
+                "scoreText": f"{m.get('homeScore')}-{m.get('awayScore')}",
+                "sides": deflated_sides,
+            }
+        )
+
+    historical_payload = {
+        "generatedAt": generated_at,
+        "season": month_data.get("season", "2026-27"),
+        "totalMatches": len(archived_match_entries),
+        "totalTeamMatchSamples": analyzed_match_pairs,
+        "matches": archived_match_entries,
+    }
+    HISTORICAL_LINEUPS_FILE.write_text(
+        json.dumps(historical_payload, ensure_ascii=False, separators=(",", ":")),
+        encoding="utf-8",
+    )
+    hist_size_kb = HISTORICAL_LINEUPS_FILE.stat().st_size / 1024.0
+
+    # Stamp teamFormationsGeneratedAt & historicalLineupsGeneratedAt into index.json
     try:
         idx_data["teamFormationsGeneratedAt"] = generated_at
+        idx_data["historicalLineupsGeneratedAt"] = generated_at
         idx_file.write_text(json.dumps(idx_data, ensure_ascii=False, indent=2), encoding="utf-8")
     except Exception as err:
         print(f"[TeamFormations] Warning updating index.json: {err}")
@@ -1668,8 +1840,8 @@ def build_team_formations(refresh: bool = False, max_workers: int = 16) -> None:
     size_kb = out_file.stat().st_size / 1024.0
     elapsed_ms = int((time.time() - t0) * 1000)
     print(
-        f"[TeamFormations] Wrote {out_file} ({size_kb:.1f} KB) in {time.time() - t0:.1f}s | "
-        f"Clubs: {len(club_profiles)}, Matches: {len(lineup_by_match_id)}, "
+        f"[TeamFormations] Wrote {out_file} ({size_kb:.1f} KB) + {HISTORICAL_LINEUPS_FILE.name} ({hist_size_kb:.1f} KB) in {time.time() - t0:.1f}s | "
+        f"Clubs: {len(club_profiles)}, Matches: {len(lineup_by_match_id)}/{len(post_matches)}, "
         f"Top formation: {dataset['globalSummary']['topFormation']}, "
         f"Used players: {total_unique_used_players}"
     )
@@ -1681,8 +1853,8 @@ def build_team_formations(refresh: bool = False, max_workers: int = 16) -> None:
                 level="warn" if failed_count > 10 else "success",
                 source="ESPN 完场官方首发阵型接口",
                 action="TEAM_FORMATIONS_ROSTER_SYNC",
-                title=f"五大联赛 {len(lineup_by_match_id)} 场完场赛事官方首发阵型同步完成",
-                summary=f"目标完场 {len(post_matches)} 场，成功加载 {len(lineup_by_match_id)} 场（缺失 {failed_count} 场），覆盖 {len(club_profiles)} 队 {total_unique_used_players} 名登场球员，主流阵型 {dataset['globalSummary']['topFormation']}",
+                title=f"五大联赛 {len(lineup_by_match_id)}/{len(post_matches)} 场完场赛事官方首发归档与常用阵型同步完成",
+                summary=f"目标完场 {len(post_matches)} 场，成功归档 {len(lineup_by_match_id)} 场（接口新拉 {source_counter['network']} · 缓存/档案命中 {source_counter['cache'] + source_counter['archive']} · 缺失 {failed_count} 场），覆盖 {len(club_profiles)} 队 {total_unique_used_players} 名登场球员，主流阵型 {dataset['globalSummary']['topFormation']}",
                 timestamp=generated_at,
                 league_id="all",
                 league_name="五大联赛",
@@ -1690,11 +1862,15 @@ def build_team_formations(refresh: bool = False, max_workers: int = 16) -> None:
                 http_status=200,
                 duration_ms=elapsed_ms,
                 record_count=len(lineup_by_match_id),
-                cache_hit=not refresh,
+                cache_hit=source_counter["network"] == 0,
                 details={
                     "targetMatches": len(post_matches),
                     "loadedMatches": len(lineup_by_match_id),
+                    "networkFetched": source_counter["network"],
+                    "cacheHits": source_counter["cache"],
+                    "archiveHits": source_counter["archive"],
                     "missingMatches": failed_count,
+                    "archiveSizeKb": round(hist_size_kb, 1),
                     "clubs": len(club_profiles),
                     "topFormation": dataset["globalSummary"]["topFormation"],
                 },
@@ -1706,10 +1882,11 @@ def build_team_formations(refresh: bool = False, max_workers: int = 16) -> None:
             finished_at=generated_at,
             duration_ms=elapsed_ms,
             status="partial" if failed_count > 10 else "success",
-            summary=f"完成 {len(club_profiles)} 队共 {len(lineup_by_match_id)} 场真实首发阵型与 {total_unique_used_players} 名球员出场层级统计",
+            summary=f"完成 {len(club_profiles)} 队共 {len(lineup_by_match_id)}/{len(post_matches)} 场真实首发归档与常用阵型统计（新增拉取 {source_counter['network']} 场）",
             counts={
                 "clubs": len(club_profiles),
                 "matchesAnalyzed": len(lineup_by_match_id),
+                "networkFetched": source_counter["network"],
                 "missingMatches": failed_count,
                 "usedPlayers": total_unique_used_players,
             },

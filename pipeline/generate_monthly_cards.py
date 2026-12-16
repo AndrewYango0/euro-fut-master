@@ -1660,7 +1660,7 @@ def generate_months(
         "matchHubGeneratedAt": existing_hub_ts,
         "availableMonths": avail_months,
     }
-    for keep_key in ("aiReviewGeneratedAt", "teamFormationsGeneratedAt", "systemLogsGeneratedAt"):
+    for keep_key in ("aiReviewGeneratedAt", "teamFormationsGeneratedAt", "historicalLineupsGeneratedAt", "systemLogsGeneratedAt"):
         if existing_idx.get(keep_key):
             index_payload[keep_key] = existing_idx[keep_key]
     idx_file.write_text(json.dumps(index_payload, ensure_ascii=False, indent=2), encoding="utf-8")

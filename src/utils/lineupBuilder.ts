@@ -1,4 +1,4 @@
-import { FutCard } from '../types/football';
+import { ClubFormationProfile, FutCard } from '../types/football';
 
 export interface PitchSlot {
   role: string;
@@ -139,11 +139,38 @@ export const FORMATIONS: Record<string, PitchSlot[]> = {
     { role: 'RB', preferPos: ['RB', 'RWB'], preferGroup: 'DEF', x: 87, y: 70 },
     { role: 'GK', preferPos: ['GK'], preferGroup: 'GK', x: 50, y: 90 },
   ],
+  '5-4-1': [
+    { role: 'ST', preferPos: ['ST', 'CF'], preferGroup: 'FWD', x: 50, y: 13 },
+    { role: 'LM', preferPos: ['LM', 'LW', 'CAM'], preferGroup: 'MID', x: 14, y: 40 },
+    { role: 'LCM', preferPos: ['CM', 'CDM'], preferGroup: 'MID', x: 38, y: 44 },
+    { role: 'RCM', preferPos: ['CM', 'CDM'], preferGroup: 'MID', x: 62, y: 44 },
+    { role: 'RM', preferPos: ['RM', 'RW', 'CAM'], preferGroup: 'MID', x: 86, y: 40 },
+    { role: 'LWB', preferPos: ['LWB', 'LB', 'LM'], preferGroup: 'DEF', x: 11, y: 66 },
+    { role: 'LCB', preferPos: ['CB'], preferGroup: 'DEF', x: 31, y: 72 },
+    { role: 'CCB', preferPos: ['CB'], preferGroup: 'DEF', x: 50, y: 74 },
+    { role: 'RCB', preferPos: ['CB'], preferGroup: 'DEF', x: 69, y: 72 },
+    { role: 'RWB', preferPos: ['RWB', 'RB', 'RM'], preferGroup: 'DEF', x: 89, y: 66 },
+    { role: 'GK', preferPos: ['GK'], preferGroup: 'GK', x: 50, y: 90 },
+  ],
+  '4-4-1-1': [
+    { role: 'ST', preferPos: ['ST', 'CF'], preferGroup: 'FWD', x: 50, y: 11 },
+    { role: 'SS', preferPos: ['CAM', 'CF', 'ST'], preferGroup: 'MID', x: 50, y: 26 },
+    { role: 'LM', preferPos: ['LM', 'LW'], preferGroup: 'MID', x: 14, y: 43 },
+    { role: 'LCM', preferPos: ['CM', 'CDM'], preferGroup: 'MID', x: 38, y: 47 },
+    { role: 'RCM', preferPos: ['CM', 'CDM'], preferGroup: 'MID', x: 62, y: 47 },
+    { role: 'RM', preferPos: ['RM', 'RW'], preferGroup: 'MID', x: 86, y: 43 },
+    { role: 'LB', preferPos: ['LB', 'LWB'], preferGroup: 'DEF', x: 13, y: 70 },
+    { role: 'LCB', preferPos: ['CB'], preferGroup: 'DEF', x: 38, y: 73 },
+    { role: 'RCB', preferPos: ['CB'], preferGroup: 'DEF', x: 62, y: 73 },
+    { role: 'RB', preferPos: ['RB', 'RWB'], preferGroup: 'DEF', x: 87, y: 70 },
+    { role: 'GK', preferPos: ['GK'], preferGroup: 'GK', x: 50, y: 90 },
+  ],
 };
 
 export function buildBestLineupForClub(
   clubPlayers: FutCard[],
-  formationKey?: string | null
+  formationKey?: string | null,
+  formationProfile?: ClubFormationProfile | null
 ): {
   formation: string;
   starters: { slot: PitchSlot; player: FutCard }[];
@@ -151,9 +178,19 @@ export function buildBestLineupForClub(
   unavailable: FutCard[];
   avgStarterOvr: number;
 } {
-  const formation =
-    formationKey && FORMATIONS[formationKey] ? formationKey : '4-2-3-1';
+  const preferredKey =
+    (formationProfile?.primaryFormation && FORMATIONS[formationProfile.primaryFormation]
+      ? formationProfile.primaryFormation
+      : null) ||
+    (formationKey && FORMATIONS[formationKey] ? formationKey : null);
+  const formation = preferredKey || '4-2-3-1';
   const slots = FORMATIONS[formation] || FORMATIONS['4-2-3-1'];
+  const startRateByCardId = new Map<string, number>();
+  if (formationProfile?.squadUsage) {
+    for (const u of formationProfile.squadUsage) {
+      if (u.cardId) startRateByCardId.set(u.cardId, u.startRatePct);
+    }
+  }
   const allSorted = [...clubPlayers].sort(
     (a, b) => b.ovr - a.ovr || b.formScore - a.formScore
   );
@@ -200,7 +237,9 @@ export function buildBestLineupForClub(
           : p.weeklyIntel?.availability === 'doubtful'
           ? -5
           : 0;
-      const score = p.ovr + posBonus + p.formScore * 0.05 + unavailPenalty;
+      const realStartRate = startRateByCardId.get(p.id) ?? 0;
+      const realStarterBonus = realStartRate * 0.14;
+      const score = p.ovr + posBonus + p.formScore * 0.05 + realStarterBonus + unavailPenalty;
       if (score > bestScore) {
         bestScore = score;
         best = p;

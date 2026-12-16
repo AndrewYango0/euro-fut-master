@@ -232,6 +232,7 @@ export interface DatasetIndex {
   matchHubGeneratedAt?: string | null;
   aiReviewGeneratedAt?: string | null;
   teamFormationsGeneratedAt?: string | null;
+  historicalLineupsGeneratedAt?: string | null;
   systemLogsGeneratedAt?: string | null;
   availableMonths: {
     month: string;

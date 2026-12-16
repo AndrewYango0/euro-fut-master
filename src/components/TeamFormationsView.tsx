@@ -334,6 +334,7 @@ export const TeamFormationsView: React.FC<TeamFormationsViewProps> = ({
   >('starts');
   const [playerSearch, setPlayerSearch] = useState('');
   const [expandedMatchIds, setExpandedMatchIds] = useState<Set<string>>(() => new Set());
+  const [showAllClubMatches, setShowAllClubMatches] = useState(false);
 
   const cardById = useMemo(() => {
     const map = new Map<string, FutCard>();
@@ -561,6 +562,7 @@ export const TeamFormationsView: React.FC<TeamFormationsViewProps> = ({
     setPlayerPosFilter('ALL');
     setPlayerSearch('');
     setExpandedMatchIds(new Set());
+    setShowAllClubMatches(false);
     onUpdatePrefs({ selectedClubId: clubId });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -1567,33 +1569,50 @@ export const TeamFormationsView: React.FC<TeamFormationsViewProps> = ({
           </div>
         </div>
 
-        {/* Section 3: Recent Match-by-Match Formation & Actual Starting XI Log */}
-        {activeClub.recentMatches.length > 0 && (
+        {/* Section 3: Full-Season Match-by-Match Formation & Actual Starting XI Log */}
+        {activeClub.recentMatches.length > 0 && (() => {
+          const visibleMatches = showAllClubMatches
+            ? activeClub.recentMatches
+            : activeClub.recentMatches.slice(0, 6);
+          return (
           <div className="rounded-2xl bg-slate-900/90 border border-slate-800 p-4 sm:p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-base font-extrabold text-white flex items-center gap-2">
                 <Radio className="w-4 h-4 text-sky-400" />
-                近期联赛实战阵型与逐场首发记录（最近 {activeClub.recentMatches.length} 场）
+                本季联赛实战阵型与逐场官方首发档案（已收录全部 {activeClub.recentMatches.length} 场）
               </h3>
-              <button
-                type="button"
-                onClick={() => {
-                  if (expandedMatchIds.size >= activeClub.recentMatches.length) {
-                    setExpandedMatchIds(new Set());
-                  } else {
-                    setExpandedMatchIds(new Set(activeClub.recentMatches.map((m) => m.matchId)));
-                  }
-                }}
-                className="text-xs font-bold text-amber-300 hover:underline cursor-pointer"
-              >
-                {expandedMatchIds.size >= activeClub.recentMatches.length
-                  ? '收起全部明细'
-                  : '展开全部首发名单'}
-              </button>
+              <div className="flex flex-wrap items-center gap-3">
+                {activeClub.recentMatches.length > 6 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllClubMatches((v) => !v)}
+                    className="px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-xs font-bold text-sky-300 cursor-pointer"
+                  >
+                    {showAllClubMatches
+                      ? '仅看最近 6 场'
+                      : `展开本季全部 ${activeClub.recentMatches.length} 场`}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (expandedMatchIds.size >= visibleMatches.length) {
+                      setExpandedMatchIds(new Set());
+                    } else {
+                      setExpandedMatchIds(new Set(visibleMatches.map((m) => m.matchId)));
+                    }
+                  }}
+                  className="text-xs font-bold text-amber-300 hover:underline cursor-pointer"
+                >
+                  {expandedMatchIds.size >= visibleMatches.length
+                    ? '收起全部明细'
+                    : '展开全部首发名单'}
+                </button>
+              </div>
             </div>
 
             <div className="space-y-2">
-              {activeClub.recentMatches.map((rec, idx) => {
+              {visibleMatches.map((rec, idx) => {
                 const isExp = idx === 0 || expandedMatchIds.has(rec.matchId);
                 const hubMatch = matchById.get(rec.matchId);
                 const resCls =
@@ -1726,7 +1745,8 @@ export const TeamFormationsView: React.FC<TeamFormationsViewProps> = ({
               })}
             </div>
           </div>
-        )}
+          );
+        })()}
       </div>
     );
   }
