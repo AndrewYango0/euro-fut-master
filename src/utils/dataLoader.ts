@@ -1,6 +1,7 @@
 import type {
   AiReviewLedgerDataset,
   DatasetIndex,
+  EuroCupsDataset,
   MatchHubDataset,
   MonthlyDataset,
   SystemLogsDataset,
@@ -81,6 +82,7 @@ export interface BootstrapDatasetsResult {
   aiReviewLedger: AiReviewLedgerDataset | null;
   teamFormations: TeamFormationsDataset | null;
   systemLogs: SystemLogsDataset | null;
+  euroCups: EuroCupsDataset | null;
   source: DataSourceMode;
 }
 
@@ -248,6 +250,12 @@ export async function loadBootstrapDatasets(): Promise<BootstrapDatasetsResult> 
     String(fiveMinBucket);
   const logQuery = `?v=${encodeURIComponent(logVersion)}`;
 
+  const euroVersion =
+    chosenIndex.euroCupsGeneratedAt ||
+    chosenIndex.matchHubGeneratedAt ||
+    String(fiveMinBucket);
+  const euroQuery = `?v=${encodeURIComponent(euroVersion)}`;
+
   const fetchSnapshotWithLog = async <T,>(opts: {
     filename: string;
     query: string;
@@ -331,7 +339,7 @@ export async function loadBootstrapDatasets(): Promise<BootstrapDatasetsResult> 
     } catch (err) {
       // system_logs.json is optional on older snapshots; log info/warn rather than noisy error
       logApiFetch({
-        level: filename === 'system_logs.json' ? 'warn' : 'error',
+        level: filename === 'system_logs.json' || filename === 'euro_cups.json' ? 'warn' : 'error',
         source: '本地静态快照 (./data/)',
         action: `${action}_FAILED`,
         title: `${label}加载失败`,
@@ -343,7 +351,7 @@ export async function loadBootstrapDatasets(): Promise<BootstrapDatasetsResult> 
     }
   };
 
-  const [matchHub, aiReviewLedger, teamFormations, systemLogs] = await Promise.all([
+  const [matchHub, aiReviewLedger, teamFormations, systemLogs, euroCups] = await Promise.all([
     fetchSnapshotWithLog<MatchHubDataset>({
       filename: 'match_hub.json',
       query: hubQuery,
@@ -380,6 +388,15 @@ export async function loadBootstrapDatasets(): Promise<BootstrapDatasetsResult> 
       summaryOf: (d, fb, src) =>
         `${fb ? '回落本地' : src === 'remote' ? '远端直连' : '本地读取'}：载入 ${d.entries?.length || 0} 条服务端管线日志与 ${d.pipelineRuns?.length || 0} 次运行记录`,
     }),
+    fetchSnapshotWithLog<EuroCupsDataset>({
+      filename: 'euro_cups.json',
+      query: euroQuery,
+      label: '欧冠/欧联/欧协联跨联赛专区库 (euro_cups)',
+      action: 'EURO_CUPS_LOADED',
+      countOf: (d) => d.totalMatches ?? d.matches?.length ?? null,
+      summaryOf: (d, fb, src) =>
+        `${fb ? '回落本地' : src === 'remote' ? '远端直连' : '本地读取'}：共 ${d.totalMatches} 场欧战赛事（待赛 ${d.upcomingCount} / 完场 ${d.completedCount}）`,
+    }),
   ]);
 
   return {
@@ -388,6 +405,7 @@ export async function loadBootstrapDatasets(): Promise<BootstrapDatasetsResult> 
     aiReviewLedger,
     teamFormations,
     systemLogs,
+    euroCups,
     source: chosenSource,
   };
 }

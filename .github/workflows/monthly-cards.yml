@@ -121,11 +121,13 @@ jobs:
               match_hub_daily)
                 python pipeline/generate_match_hub.py --refresh
                 python pipeline/generate_team_formations.py
+                python pipeline/generate_euro_cups.py
                 ;;
               quarterly_ea)
                 python pipeline/generate_monthly_cards.py --auto-sync --refresh-ea
                 python pipeline/generate_match_hub.py --refresh
                 python pipeline/generate_team_formations.py
+                python pipeline/generate_euro_cups.py
                 ;;
               monthly_cards)
                 if [ -n "$INPUT_MONTH" ]; then
@@ -135,11 +137,13 @@ jobs:
                 fi
                 python pipeline/generate_match_hub.py --refresh
                 python pipeline/generate_team_formations.py
+                python pipeline/generate_euro_cups.py
                 ;;
               *)
                 python pipeline/generate_monthly_cards.py --weekly-sync
                 python pipeline/generate_match_hub.py --refresh
                 python pipeline/generate_team_formations.py
+                python pipeline/generate_euro_cups.py
                 ;;
             esac
           elif [ "$CRON_EXPR" = "11 1 1 * *" ]; then
@@ -147,15 +151,18 @@ jobs:
             python pipeline/generate_monthly_cards.py --auto-sync
             python pipeline/generate_match_hub.py --refresh
             python pipeline/generate_team_formations.py
+            python pipeline/generate_euro_cups.py
           elif [ "$CRON_EXPR" = "37 0 * * 2,6" ]; then
             echo "[L3+L4] Running Weekly Injuries, Suspensions, Conflict News & Form Sync..."
             python pipeline/generate_monthly_cards.py --weekly-sync
             python pipeline/generate_match_hub.py --refresh
             python pipeline/generate_team_formations.py
+            python pipeline/generate_euro_cups.py
           else
             echo "[L2] Running Daily Match Scores, Odds, Standings & Handicap Tables Sync..."
             python pipeline/generate_match_hub.py --refresh
             python pipeline/generate_team_formations.py
+            python pipeline/generate_euro_cups.py
           fi
 
       - name: Publish JSON snapshots to standalone data-live branch (zero frontend redeploy)
@@ -169,7 +176,7 @@ jobs:
           NEEDS_REVIEW_SEED=0
           if [ "$BRANCH_EXISTS" = "1" ]; then
             git fetch --depth=1 origin data-live
-            if ! git cat-file -e FETCH_HEAD:public/data/ai_review_ledger.json 2>/dev/null || ! git cat-file -e FETCH_HEAD:public/data/team_formations.json 2>/dev/null || ! git cat-file -e FETCH_HEAD:public/data/system_logs.json 2>/dev/null || ! git cat-file -e FETCH_HEAD:public/data/historical_lineups.json 2>/dev/null; then
+            if ! git cat-file -e FETCH_HEAD:public/data/ai_review_ledger.json 2>/dev/null || ! git cat-file -e FETCH_HEAD:public/data/team_formations.json 2>/dev/null || ! git cat-file -e FETCH_HEAD:public/data/system_logs.json 2>/dev/null || ! git cat-file -e FETCH_HEAD:public/data/historical_lineups.json 2>/dev/null || ! git cat-file -e FETCH_HEAD:public/data/euro_cups.json 2>/dev/null; then
               NEEDS_REVIEW_SEED=1
             fi
           fi

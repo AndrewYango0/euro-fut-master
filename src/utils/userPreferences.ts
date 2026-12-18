@@ -21,6 +21,7 @@ export type ThemeMode = 'light' | 'dark';
 
 export type ActiveTab =
   | 'matches'
+  | 'euro'
   | 'leagues'
   | 'simulator'
   | 'review'
@@ -35,8 +36,8 @@ export type ActiveTab =
 export type MatchCenterStatusScope = 'focus' | 'pre' | 'in' | 'post' | 'pinned';
 export type OddsViewMode = 'euro' | 'asian' | 'ou';
 export type TickerScope = 'featured' | 'pinned' | LeagueId;
-export type SimSubTab = 'ai' | 'slip' | 'calendar';
-export type LeagueDbSubTab = 'standings' | 'fixtures' | 'players' | 'deepStats';
+export type SimSubTab = 'ai' | 'slip' | 'backtest' | 'calendar';
+export type LeagueDbSubTab = 'standings' | 'monteCarlo' | 'fixtures' | 'players' | 'deepStats';
 export type StandingsScope = 'total' | 'home' | 'away';
 export type PlayerBoardType = 'scorers' | 'assisters' | 'contributors' | 'discipline';
 export type ReviewSubTab = 'daily' | 'causes' | 'experience' | 'clubs';
@@ -164,6 +165,7 @@ const VALID_LEAGUES: LeagueId[] = ['eng.1', 'esp.1', 'ita.1', 'ger.1', 'fra.1'];
 const VALID_LEAGUE_SET = new Set<string>(VALID_LEAGUES);
 const VALID_TABS = new Set<string>([
   'matches',
+  'euro',
   'leagues',
   'simulator',
   'review',
@@ -194,8 +196,8 @@ const VALID_REVIEW_DISC_FILTERS = new Set<string>([
 ]);
 const VALID_STATUS_SCOPES = new Set<string>(['focus', 'pre', 'in', 'post', 'pinned']);
 const VALID_ODDS_MODES = new Set<string>(['euro', 'asian', 'ou']);
-const VALID_SIM_TABS = new Set<string>(['ai', 'slip', 'calendar']);
-const VALID_LEAGUE_SUBTABS = new Set<string>(['standings', 'fixtures', 'players', 'deepStats']);
+const VALID_SIM_TABS = new Set<string>(['ai', 'slip', 'backtest', 'calendar']);
+const VALID_LEAGUE_SUBTABS = new Set<string>(['standings', 'monteCarlo', 'fixtures', 'players', 'deepStats']);
 const VALID_STANDINGS_SCOPES = new Set<string>(['total', 'home', 'away']);
 const VALID_PLAYER_BOARDS = new Set<string>(['scorers', 'assisters', 'contributors', 'discipline']);
 

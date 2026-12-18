@@ -30,6 +30,7 @@ import { CardDetailModal } from './components/CardDetailModal';
 import { ComparePkView } from './components/ComparePkView';
 import { ComplianceFooter } from './components/ComplianceFooter';
 import { DatabaseExplorerView } from './components/DatabaseExplorerView';
+import { EuropeanCupsView } from './components/EuropeanCupsView';
 import { LeagueDatabaseView } from './components/LeagueDatabaseView';
 import { LiveMatchTicker } from './components/LiveMatchTicker';
 import { MatchAnalysisModal } from './components/MatchAnalysisModal';
@@ -44,6 +45,7 @@ import { formatShortBilingualName } from './utils/nameFormat';
 import {
   AiReviewLedgerDataset,
   DatasetIndex,
+  EuroCupsDataset,
   FutCard,
   LeagueId,
   MatchHubDataset,
@@ -82,6 +84,7 @@ export const App: React.FC = () => {
   const [dataSource, setDataSource] = useState<DataSourceMode>('local');
   const [datasetCache, setDatasetCache] = useState<Record<string, MonthlyDataset>>({});
   const [matchHub, setMatchHub] = useState<MatchHubDataset | null>(null);
+  const [euroCups, setEuroCups] = useState<EuroCupsDataset | null>(null);
   const [staticReviewLedger, setStaticReviewLedger] = useState<AiReviewLedgerDataset | null>(null);
   const [teamFormations, setTeamFormations] = useState<TeamFormationsDataset | null>(null);
   const [systemLogsDataset, setSystemLogsDataset] = useState<SystemLogsDataset | null>(null);
@@ -211,6 +214,7 @@ export const App: React.FC = () => {
           aiReviewLedger: ledgerJson,
           teamFormations: formationsJson,
           systemLogs: logsJson,
+          euroCups: euroJson,
           source,
         } = await loadBootstrapDatasets();
         if (cancelled) return;
@@ -218,6 +222,9 @@ export const App: React.FC = () => {
         setIndexData(index);
         if (hubJson) {
           setMatchHub(hubJson);
+        }
+        if (euroJson) {
+          setEuroCups(euroJson);
         }
         if (ledgerJson) {
           setStaticReviewLedger(ledgerJson);
@@ -807,6 +814,7 @@ export const App: React.FC = () => {
           <nav className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-slate-800/60">
             {[
               { id: 'matches', label: '赛事比分', icon: Radio },
+              { id: 'euro', label: '欧冠/欧战专区', icon: Trophy },
               { id: 'leagues', label: '联赛资料库', icon: BarChart3 },
               {
                 id: 'simulator',
@@ -995,6 +1003,15 @@ export const App: React.FC = () => {
               />
             )}
 
+            {activeTab === 'euro' && (
+              <EuropeanCupsView
+                euroCups={euroCups}
+                favoriteClubIds={favoriteClubIdSet}
+                onJumpToClub={handleJumpToClub}
+                onAskAgent={(p) => openAgentWithPrompt(p)}
+              />
+            )}
+
             {activeTab === 'leagues' && mergedHub && (
               <LeagueDatabaseView
                 hub={mergedHub}
@@ -1012,6 +1029,7 @@ export const App: React.FC = () => {
             {activeTab === 'simulator' && mergedHub && (
               <PredictionSimulatorView
                 hub={mergedHub}
+                reviewLedger={mergedReviewLedger}
                 simSettings={prefs.simSettings}
                 onUpdateSimSettings={updateSimSettings}
                 simSelections={simSelections}
@@ -1272,12 +1290,16 @@ export const App: React.FC = () => {
         onClose={() => setShowAgentDrawer(false)}
         dataContext={{
           hub: mergedHub,
+          euroCups,
           clubs: currentDataset?.clubs || [],
           cards: currentDataset?.cards || [],
           reviewLedger: mergedReviewLedger,
           teamFormations,
           focusedMatch: activeMatch,
+          favoriteClubIds: prefs.favoriteClubIds,
         }}
+        simSelections={simSelections}
+        onImportSimSelections={importSimSelections}
         onOpenMatch={(mid) => setActiveMatchId(mid)}
         onOpenCard={(cid) => {
           const found = currentDataset?.cards.find((c) => c.id === cid);

@@ -1,39 +1,44 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity,
-  AlertTriangle,
   ArrowUpRight,
   BarChart3,
   Bot,
   CheckCircle2,
   Compass,
-  Database,
   Eye,
   EyeOff,
   Flame,
-  Lock,
+  Globe2,
   Loader2,
+  Lock,
+  PlusCircle,
   Radio,
   RotateCcw,
   Send,
   Settings2,
   ShieldCheck,
   Sparkles,
+  Star,
+  TrendingUp,
   Trophy,
-  Zap,
   X,
+  Zap,
 } from 'lucide-react';
-import { ActiveTab } from '../utils/userPreferences';
+import { SimMatchSelection } from '../types/football';
 import {
   AgentActionLink,
   AgentChatMessage,
   AgentDataContext,
   AgentLlmConfig,
+  AgentMemoryState,
   AgentVisualWidget,
   loadAgentLlmConfig,
   queryFootballMasterAgent,
   saveAgentLlmConfig,
 } from '../utils/footballAgentEngine';
+import { buildSimSelectionsFromPicks } from '../utils/quantBacktestEngine';
+import { ActiveTab } from '../utils/userPreferences';
 
 interface AgentCopilotDrawerProps {
   open: boolean;
@@ -41,6 +46,8 @@ interface AgentCopilotDrawerProps {
   onConsumeInitialPrompt?: () => void;
   onClose: () => void;
   dataContext: AgentDataContext;
+  simSelections?: Record<string, SimMatchSelection>;
+  onImportSimSelections?: (items: SimMatchSelection[]) => void;
   onOpenMatch: (matchId: string) => void;
   onOpenCard: (cardId: string) => void;
   onSwitchTab: (tab: ActiveTab) => void;
@@ -97,7 +104,9 @@ function renderInlineRichText(line: string): React.ReactNode {
 }
 
 function FormattedAgentMarkdown({ text }: { text: string }) {
-  const lines = text.split('\n').filter((l, idx, arr) => !(l.trim() === '' && arr[idx - 1]?.trim() === ''));
+  const lines = text
+    .split('\n')
+    .filter((l, idx, arr) => !(l.trim() === '' && arr[idx - 1]?.trim() === ''));
   return (
     <div className="space-y-1.5 text-xs text-slate-300 leading-relaxed">
       {lines.map((raw, i) => {
@@ -124,7 +133,9 @@ function FormattedAgentMarkdown({ text }: { text: string }) {
           return (
             <div key={i} className="flex items-start gap-2">
               <span className="w-1.5 h-1.5 rounded-full bg-amber-400 mt-1.5 shrink-0" />
-              <span className="flex-1">{renderInlineRichText(line.replace(/^\s*[-*]\s+/, ''))}</span>
+              <span className="flex-1">
+                {renderInlineRichText(line.replace(/^\s*[-*]\s+/, ''))}
+              </span>
             </div>
           );
         }
@@ -136,12 +147,18 @@ function FormattedAgentMarkdown({ text }: { text: string }) {
 
 function AgentVisualRenderer({
   widget,
+  simSelections,
+  onQuickAddPick,
   onOpenMatch,
   onOpenCard,
+  onSwitchTab,
 }: {
   widget: AgentVisualWidget;
+  simSelections?: Record<string, SimMatchSelection>;
+  onQuickAddPick: (matchId: string, pickCode: string, isBanker: boolean) => void;
   onOpenMatch: (matchId: string) => void;
   onOpenCard: (cardId: string) => void;
+  onSwitchTab: (tab: ActiveTab) => void;
 }) {
   if (widget.kind === 'match_cards') {
     return (
@@ -152,28 +169,62 @@ function AgentVisualRenderer({
               ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
               : m.badgeTone === 'rose'
               ? 'bg-rose-500/15 border-rose-400/35 text-rose-300'
+              : m.badgeTone === 'sky'
+              ? 'bg-sky-500/15 border-sky-400/35 text-sky-300'
               : 'bg-amber-500/15 border-amber-400/35 text-amber-300';
+          const inSlip = Boolean(
+            simSelections &&
+              simSelections[m.matchId] &&
+              simSelections[m.matchId]!.outcomes.length > 0
+          );
+
           return (
             <div
               key={m.matchId}
-              onClick={() => onOpenMatch(m.matchId)}
+              onClick={() =>
+                m.isEuroCup ? onSwitchTab('euro') : onOpenMatch(m.matchId)
+              }
               className="group rounded-xl bg-slate-950/90 hover:bg-slate-950 border border-slate-800 hover:border-amber-400/50 p-3 space-y-2.5 cursor-pointer transition-all"
             >
-              <div className="flex items-center justify-between text-[10px] text-slate-400">
-                <span className="font-semibold">
-                  {m.issueCode} · {m.leagueName} · <span className="font-mono">{m.kickoffText}</span>
+              <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400">
+                <span className="font-semibold truncate">
+                  {m.issueCode} · {m.leagueName} ·{' '}
+                  <span className="font-mono">{m.kickoffText}</span>
                 </span>
-                {m.badgeText && (
-                  <span className={`px-2 py-0.5 rounded-md border font-extrabold ${toneCls}`}>
-                    {m.badgeText}
-                  </span>
-                )}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {m.badgeText && (
+                    <span className={`px-2 py-0.5 rounded-md border font-extrabold ${toneCls}`}>
+                      {m.badgeText}
+                    </span>
+                  )}
+                  {m.canImportSlip && m.pickCode && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onQuickAddPick(m.matchId, m.pickCode!, m.isBanker);
+                      }}
+                      className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md font-extrabold cursor-pointer ${
+                        inSlip
+                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                          : 'bg-amber-400 text-slate-950 hover:bg-amber-300'
+                      }`}
+                    >
+                      <PlusCircle className="w-2.5 h-2.5" />
+                      {inSlip ? '已入单' : '+选号单'}
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0 flex-1">
                   {m.homeLogo && (
-                    <img src={m.homeLogo} alt="" className="w-6 h-6 object-contain shrink-0" />
+                    <img
+                      src={m.homeLogo}
+                      alt=""
+                      className="w-6 h-6 object-contain shrink-0"
+                    />
                   )}
                   <span className="text-xs font-extrabold text-slate-100 truncate">
                     {m.homeNameZh}
@@ -187,7 +238,11 @@ function AgentVisualRenderer({
                     {m.awayNameZh}
                   </span>
                   {m.awayLogo && (
-                    <img src={m.awayLogo} alt="" className="w-6 h-6 object-contain shrink-0" />
+                    <img
+                      src={m.awayLogo}
+                      alt=""
+                      className="w-6 h-6 object-contain shrink-0"
+                    />
                   )}
                 </div>
               </div>
@@ -195,7 +250,9 @@ function AgentVisualRenderer({
               <div className="space-y-1">
                 <div className="flex justify-between text-[10px] font-mono text-slate-400">
                   <span>主 {m.probs[0]}%</span>
-                  <span>平 {m.probs[1]}% · xG {m.xg[0]}:{m.xg[1]}</span>
+                  <span>
+                    平 {m.probs[1]}% · xG {m.xg[0]}:{m.xg[1]}
+                  </span>
                   <span>客 {m.probs[2]}%</span>
                 </div>
                 <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden flex">
@@ -209,13 +266,174 @@ function AgentVisualRenderer({
                 <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/80 text-[10px] text-slate-400">
                   <span className="truncate">{m.subNote}</span>
                   <span className="text-amber-400 font-bold shrink-0 group-hover:translate-x-0.5 transition-transform">
-                    详情 →
+                    {m.isEuroCup ? '欧战专区 →' : '详情 →'}
                   </span>
                 </div>
               )}
             </div>
           );
         })}
+      </div>
+    );
+  }
+
+  if (widget.kind === 'monte_carlo_table') {
+    return (
+      <div className="rounded-xl bg-slate-950/90 border border-amber-400/35 p-3 space-y-2">
+        <div className="flex items-center justify-between text-[11px]">
+          <span className="font-extrabold text-amber-300">
+            🎲 {widget.leagueName} · {widget.iterations.toLocaleString()} 次全双循环(
+            {widget.totalRounds}轮)仿真
+          </span>
+          <span className="text-[10px] text-slate-400 font-mono">期望终分 [P10~P90]</span>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-[11px]">
+            <thead>
+              <tr className="text-[10px] text-slate-400 border-b border-slate-800">
+                <th className="text-left py-1.5">球队</th>
+                <th className="text-right py-1.5">当前→期望分</th>
+                <th className="text-right py-1.5">夺冠%</th>
+                <th className="text-right py-1.5">前四%</th>
+                <th className="text-right py-1.5">降级%</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/70">
+              {widget.rows.map((r) => (
+                <tr
+                  key={r.clubNameZh}
+                  className={r.highlight ? 'bg-amber-400/10' : ''}
+                >
+                  <td className="py-1.5 font-bold text-slate-100 flex items-center gap-1.5">
+                    <span className="text-[10px] font-mono text-slate-400 w-4">
+                      #{r.rank}
+                    </span>
+                    {r.clubLogo && (
+                      <img
+                        src={r.clubLogo}
+                        alt=""
+                        className="w-4 h-4 object-contain shrink-0"
+                      />
+                    )}
+                    <span className="truncate max-w-[115px]">{r.clubNameZh}</span>
+                  </td>
+                  <td className="py-1.5 text-right font-mono text-slate-300">
+                    {r.currentPts}→<strong className="text-amber-300">{r.avgPts}</strong>{' '}
+                    <span className="text-[10px] text-slate-500">
+                      [{r.p10Pts}~{r.p90Pts}]
+                    </span>
+                  </td>
+                  <td className="py-1.5 text-right font-mono font-bold text-amber-300">
+                    {r.titlePct}%
+                  </td>
+                  <td className="py-1.5 text-right font-mono font-bold text-emerald-300">
+                    {r.uclPct}%
+                  </td>
+                  <td className="py-1.5 text-right font-mono font-bold text-rose-300">
+                    {r.relegationPct}%
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  }
+
+  if (widget.kind === 'backtest_summary') {
+    const pos = widget.netProfitUnits >= 0;
+    return (
+      <div className="rounded-xl bg-slate-950/90 border border-emerald-400/30 p-3 space-y-2.5">
+        <div className="flex items-center justify-between text-[11px]">
+          <span className="font-extrabold text-amber-300 truncate">
+            📈 {widget.strategyLabel}
+          </span>
+          <span className="text-[10px] text-slate-400 shrink-0">零偷看偏差回测</span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <div className="rounded-lg bg-slate-900 border border-slate-800 p-2">
+            <div className="text-[10px] text-slate-400">触发样本 & 命中率</div>
+            <div className="font-fut text-base font-bold text-slate-100">
+              {widget.winRatePct}%{' '}
+              <span className="text-xs text-slate-400">({widget.totalTrades}场)</span>
+            </div>
+          </div>
+          <div className="rounded-lg bg-slate-900 border border-slate-800 p-2">
+            <div className="text-[10px] text-slate-400">累计净盈亏 & ROI</div>
+            <div
+              className={`font-fut text-base font-bold ${
+                pos ? 'text-emerald-300' : 'text-rose-300'
+              }`}
+            >
+              {pos ? '+' : ''}
+              {widget.netProfitUnits.toFixed(2)}u ({pos ? '+' : ''}
+              {widget.roiPct}%)
+            </div>
+          </div>
+          <div className="rounded-lg bg-slate-900 border border-slate-800 p-2">
+            <div className="text-[10px] text-slate-400">最大净值回撤</div>
+            <div className="font-fut text-sm font-bold text-amber-300">
+              -{widget.maxDrawdownUnits.toFixed(2)}u
+            </div>
+          </div>
+          <div className="rounded-lg bg-slate-900 border border-slate-800 p-2">
+            <div className="text-[10px] text-slate-400">极值连红 / 连黑</div>
+            <div className="text-xs font-mono font-bold text-slate-200 mt-0.5">
+              <span className="text-emerald-300">{widget.maxWinStreak}连红</span> /{' '}
+              <span className="text-rose-300">{widget.maxLossStreak}连黑</span>
+            </div>
+          </div>
+        </div>
+
+        {widget.upcomingPicks.length > 0 && (
+          <div className="space-y-1.5 pt-1 border-t border-slate-800">
+            <div className="text-[10px] font-bold text-slate-400">
+              当前符合该策略的待赛精选（支持单场加入选号单）：
+            </div>
+            {widget.upcomingPicks.map((up) => {
+              const inSlip = Boolean(
+                simSelections &&
+                  simSelections[up.matchId] &&
+                  simSelections[up.matchId]!.outcomes.length > 0
+              );
+              return (
+                <div
+                  key={up.matchId}
+                  onClick={() => onOpenMatch(up.matchId)}
+                  className="flex items-center justify-between gap-2 rounded-lg bg-slate-900 border border-slate-800 hover:border-amber-400/40 px-2.5 py-1.5 text-[11px] cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <div className="font-bold text-slate-100 truncate">
+                      {up.issueCode} {up.matchTitle}
+                    </div>
+                    <div className="text-[10px] text-slate-400 font-mono">
+                      {up.pickLabel} ({up.odds.toFixed(2)}) · EV{' '}
+                      {up.evPct >= 0 ? '+' : ''}
+                      {up.evPct}% · 1/4凯利 {up.kellyPct}%
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onQuickAddPick(up.matchId, up.pickCode, up.isBanker);
+                    }}
+                    className={`px-2 py-1 rounded-md text-[10px] font-extrabold shrink-0 cursor-pointer ${
+                      inSlip
+                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                        : 'bg-amber-400 text-slate-950 hover:bg-amber-300'
+                    }`}
+                  >
+                    {inSlip ? '已入单' : '+选号单'}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     );
   }
@@ -248,8 +466,12 @@ function AgentVisualRenderer({
 
         <div className="flex items-center justify-between px-2 py-2 rounded-xl bg-slate-900 border border-slate-800">
           <div className="flex items-center gap-2">
-            {widget.homeLogo && <img src={widget.homeLogo} alt="" className="w-7 h-7 object-contain" />}
-            <span className="text-xs font-extrabold text-slate-100">{widget.homeNameZh}</span>
+            {widget.homeLogo && (
+              <img src={widget.homeLogo} alt="" className="w-7 h-7 object-contain" />
+            )}
+            <span className="text-xs font-extrabold text-slate-100">
+              {widget.homeNameZh}
+            </span>
             {widget.redCards[0] > 0 && (
               <span className="px-1.5 py-0.5 rounded bg-rose-500 text-white text-[10px] font-bold">
                 红 {widget.redCards[0]}
@@ -265,35 +487,72 @@ function AgentVisualRenderer({
                 红 {widget.redCards[1]}
               </span>
             )}
-            <span className="text-xs font-extrabold text-slate-100">{widget.awayNameZh}</span>
-            {widget.awayLogo && <img src={widget.awayLogo} alt="" className="w-7 h-7 object-contain" />}
+            <span className="text-xs font-extrabold text-slate-100">
+              {widget.awayNameZh}
+            </span>
+            {widget.awayLogo && (
+              <img src={widget.awayLogo} alt="" className="w-7 h-7 object-contain" />
+            )}
           </div>
         </div>
 
         <div className="grid grid-cols-3 gap-2 text-center">
           {[
-            { lbl: '实时主胜', v: widget.liveProbs[0], d: widget.probDeltas[0], c: 'text-amber-300' },
-            { lbl: '实时平局', v: widget.liveProbs[1], d: widget.probDeltas[1], c: 'text-slate-100' },
-            { lbl: '实时客胜', v: widget.liveProbs[2], d: widget.probDeltas[2], c: 'text-sky-300' },
+            {
+              lbl: '实时主胜',
+              v: widget.liveProbs[0],
+              d: widget.probDeltas[0],
+              c: 'text-amber-300',
+            },
+            {
+              lbl: '实时平局',
+              v: widget.liveProbs[1],
+              d: widget.probDeltas[1],
+              c: 'text-slate-100',
+            },
+            {
+              lbl: '实时客胜',
+              v: widget.liveProbs[2],
+              d: widget.probDeltas[2],
+              c: 'text-sky-300',
+            },
           ].map((it) => (
-            <div key={it.lbl} className="rounded-lg bg-slate-900 border border-slate-800 p-2">
+            <div
+              key={it.lbl}
+              className="rounded-lg bg-slate-900 border border-slate-800 p-2"
+            >
               <div className="text-[10px] text-slate-400">{it.lbl}</div>
               <div className={`text-sm font-mono font-extrabold ${it.c}`}>{it.v}%</div>
-              <div className="text-[10px] font-mono text-slate-500">较赛前 {fmtD(it.d)}</div>
+              <div className="text-[10px] font-mono text-slate-500">
+                较赛前 {fmtD(it.d)}
+              </div>
             </div>
           ))}
         </div>
 
         <div className="space-y-1">
           <div className="flex justify-between text-[10px] font-bold">
-            <span className="text-amber-300">主进下一球 {widget.nextGoal.homePct}%</span>
-            <span className="text-slate-400">无后续进球 {widget.nextGoal.nonePct}%</span>
+            <span className="text-amber-300">
+              主进下一球 {widget.nextGoal.homePct}%
+            </span>
+            <span className="text-slate-400">
+              无后续进球 {widget.nextGoal.nonePct}%
+            </span>
             <span className="text-sky-300">客进下一球 {widget.nextGoal.awayPct}%</span>
           </div>
           <div className="h-2 rounded-full overflow-hidden flex bg-slate-900 border border-slate-800">
-            <div style={{ width: `${widget.nextGoal.homePct}%` }} className="bg-amber-400" />
-            <div style={{ width: `${widget.nextGoal.nonePct}%` }} className="bg-slate-600" />
-            <div style={{ width: `${widget.nextGoal.awayPct}%` }} className="bg-sky-400" />
+            <div
+              style={{ width: `${widget.nextGoal.homePct}%` }}
+              className="bg-amber-400"
+            />
+            <div
+              style={{ width: `${widget.nextGoal.nonePct}%` }}
+              className="bg-slate-600"
+            />
+            <div
+              style={{ width: `${widget.nextGoal.awayPct}%` }}
+              className="bg-sky-400"
+            />
           </div>
         </div>
       </div>
@@ -309,7 +568,8 @@ function AgentVisualRenderer({
       >
         <div className="flex items-center justify-between text-[11px]">
           <span className="font-extrabold text-amber-300">
-            ♟️ 沙盒变阵对位：{widget.homeNameZh} ({widget.homeFormation}) vs {widget.awayNameZh} ({widget.awayFormation})
+            ♟️ 沙盒变阵对位：{widget.homeNameZh} ({widget.homeFormation}) vs{' '}
+            {widget.awayNameZh} ({widget.awayFormation})
           </span>
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-[10px] font-bold">
             <Lock className="w-2.5 h-2.5" />
@@ -319,21 +579,44 @@ function AgentVisualRenderer({
 
         <div className="grid grid-cols-3 gap-2 text-center">
           {[
-            { lbl: '沙盒主胜', v: widget.simProbs[0], d: widget.probDeltas[0], c: 'text-amber-300' },
-            { lbl: '沙盒平局', v: widget.simProbs[1], d: widget.probDeltas[1], c: 'text-slate-100' },
-            { lbl: '沙盒客胜', v: widget.simProbs[2], d: widget.probDeltas[2], c: 'text-sky-300' },
+            {
+              lbl: '沙盒主胜',
+              v: widget.simProbs[0],
+              d: widget.probDeltas[0],
+              c: 'text-amber-300',
+            },
+            {
+              lbl: '沙盒平局',
+              v: widget.simProbs[1],
+              d: widget.probDeltas[1],
+              c: 'text-slate-100',
+            },
+            {
+              lbl: '沙盒客胜',
+              v: widget.simProbs[2],
+              d: widget.probDeltas[2],
+              c: 'text-sky-300',
+            },
           ].map((it) => (
-            <div key={it.lbl} className="rounded-lg bg-slate-900 border border-slate-800 p-2">
+            <div
+              key={it.lbl}
+              className="rounded-lg bg-slate-900 border border-slate-800 p-2"
+            >
               <div className="text-[10px] text-slate-400">{it.lbl}</div>
               <div className={`text-sm font-mono font-extrabold ${it.c}`}>{it.v}%</div>
-              <div className="text-[10px] font-mono text-slate-500">偏移 {fmtD(it.d)}</div>
+              <div className="text-[10px] font-mono text-slate-500">
+                偏移 {fmtD(it.d)}
+              </div>
             </div>
           ))}
         </div>
 
         <div className="flex items-center justify-between text-[11px] text-slate-400">
           <span>
-            模拟 xG：<strong className="text-slate-100 font-mono">{widget.simXg[0]} : {widget.simXg[1]}</strong>
+            模拟 xG：
+            <strong className="text-slate-100 font-mono">
+              {widget.simXg[0]} : {widget.simXg[1]}
+            </strong>
           </span>
           <span>
             沙盒倾向：<strong className="text-amber-300">{widget.simPick}</strong>
@@ -356,14 +639,24 @@ function AgentVisualRenderer({
               <span className="font-fut text-base font-bold text-amber-300 leading-none">
                 {p.ovr}
               </span>
-              <span className="text-[9px] font-extrabold text-slate-300 mt-0.5">{p.position}</span>
+              <span className="text-[9px] font-extrabold text-slate-300 mt-0.5">
+                {p.position}
+              </span>
             </div>
 
             <div className="min-w-0 flex-1 space-y-1">
               <div className="flex items-center justify-between gap-1">
                 <div className="flex items-center gap-1.5 min-w-0">
-                  {p.clubLogo && <img src={p.clubLogo} alt="" className="w-3.5 h-3.5 object-contain shrink-0" />}
-                  <span className="text-xs font-extrabold text-slate-100 truncate">{p.nameZh}</span>
+                  {p.clubLogo && (
+                    <img
+                      src={p.clubLogo}
+                      alt=""
+                      className="w-3.5 h-3.5 object-contain shrink-0"
+                    />
+                  )}
+                  <span className="text-xs font-extrabold text-slate-100 truncate">
+                    {p.nameZh}
+                  </span>
                 </div>
                 {p.ovrDelta !== 0 && (
                   <span
@@ -385,7 +678,9 @@ function AgentVisualRenderer({
                     className="rounded bg-slate-900 border border-slate-800/80 px-1 py-0.5 text-center"
                   >
                     <div className="text-[9px] text-slate-400">{st.label}</div>
-                    <div className="text-[11px] font-mono font-bold text-slate-100">{st.val}</div>
+                    <div className="text-[11px] font-mono font-bold text-slate-100">
+                      {st.val}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -425,7 +720,10 @@ function AgentVisualRenderer({
             tone: 'text-sky-300',
           },
         ].map((k) => (
-          <div key={k.label} className="rounded-xl bg-slate-950/90 border border-slate-800 p-2.5">
+          <div
+            key={k.label}
+            className="rounded-xl bg-slate-950/90 border border-slate-800 p-2.5"
+          >
             <div className="text-[10px] text-slate-400">{k.label}</div>
             <div className={`font-fut text-lg font-bold mt-0.5 ${k.tone}`}>{k.val}</div>
             <div className="text-[10px] text-slate-500 mt-0.5">{k.sub}</div>
@@ -444,15 +742,19 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
   onConsumeInitialPrompt,
   onClose,
   dataContext,
+  simSelections,
+  onImportSimSelections,
   onOpenMatch,
   onOpenCard,
   onSwitchTab,
 }) => {
   const [messages, setMessages] = useState<AgentChatMessage[]>([]);
+  const [agentMemory, setAgentMemory] = useState<AgentMemoryState>({});
   const [input, setInput] = useState<string>('');
   const [busy, setBusy] = useState<boolean>(false);
   const [showSettings, setShowSettings] = useState<boolean>(false);
   const [showApiKey, setShowApiKey] = useState<boolean>(false);
+  const [slipToast, setSlipToast] = useState<string | null>(null);
   const [llmCfg, setLlmCfg] = useState<AgentLlmConfig>(() => loadAgentLlmConfig());
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -461,6 +763,19 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
   }, [messages, busy, open]);
+
+  const handleQuickAddPick = (
+    matchId: string,
+    pickCode: string,
+    isBanker: boolean
+  ) => {
+    if (!onImportSimSelections) return;
+    onImportSimSelections(
+      buildSimSelectionsFromPicks([{ matchId, pickCode, isBanker }])
+    );
+    setSlipToast('已加入 3/1/0 模拟选号单！');
+    window.setTimeout(() => setSlipToast(null), 2800);
+  };
 
   const handleSend = async (rawText?: string) => {
     const q = (rawText ?? input).trim();
@@ -474,11 +789,22 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
       content: q,
       timestamp: new Date().toLocaleTimeString('zh-CN', { hour12: false }),
     };
+    const priorHistory = messages.map((m) => ({
+      role: m.role,
+      content: m.content,
+    }));
     setMessages((prev) => [...prev, userMsg]);
     setBusy(true);
 
     try {
-      const reply = await queryFootballMasterAgent(q, dataContext, llmCfg);
+      const reply = await queryFootballMasterAgent(
+        q,
+        dataContext,
+        llmCfg,
+        agentMemory,
+        priorHistory
+      );
+      setAgentMemory(reply.nextMemory);
       const assistantMsg: AgentChatMessage = {
         id: `a_${Date.now()}`,
         role: 'assistant',
@@ -508,21 +834,36 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
   const fm = dataContext.focusedMatch;
   const hub = dataContext.hub;
   const ledger = dataContext.reviewLedger;
+  const euroCount = dataContext.euroCups?.totalMatches ?? 0;
 
   const missionCards = [
     {
       icon: Trophy,
       accent: 'text-emerald-400 bg-emerald-500/15 border-emerald-400/30',
-      title: '本轮高置信稳胆 & 2串1',
-      desc: '五维校准过滤后的精选胆码与串关组合',
+      title: '本轮稳胆 & 一键入单',
+      desc: '五维校准精选胆码，支持一键导入 3/1/0 选号单',
       prompt: '本轮最稳的胆码和精选2串1有哪些？',
     },
     {
-      icon: AlertTriangle,
-      accent: 'text-rose-400 bg-rose-500/15 border-rose-400/30',
-      title: '强队冷门暗雷扫描',
-      desc: '排查升赔退热、欧战疲劳与经验库纠偏场次',
-      prompt: '帮我扫描本轮有哪些强队冷门暗雷与经验纠偏场次？',
+      icon: Globe2,
+      accent: 'text-sky-400 bg-sky-500/15 border-sky-400/30',
+      title: '欧冠/欧联跨联赛推演',
+      desc: '36队瑞士轮晋级分区与跨联赛两回合晋级率',
+      prompt: '帮我分析近期欧冠焦点强强对话与两回合晋级概率',
+    },
+    {
+      icon: BarChart3,
+      accent: 'text-amber-400 bg-amber-500/15 border-amber-400/30',
+      title: '万次蒙特卡洛赛季结局',
+      desc: '10,000次仿真推演英超/西甲夺冠、争四与降级概率',
+      prompt: '用万次蒙特卡洛模拟英超本赛季夺冠与前四欧冠资格概率',
+    },
+    {
+      icon: TrendingUp,
+      accent: 'text-emerald-400 bg-emerald-500/15 border-emerald-400/30',
+      title: '量化策略回测 & 凯利',
+      desc: '回测置信度≥65%策略ROI净值并筛出本轮正EV待赛',
+      prompt: '回测五大联赛置信度65%以上单选+1/4凯利策略的历史ROI与本轮待赛',
     },
     {
       icon: Compass,
@@ -552,27 +893,36 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
         : '假如阿森纳下一场的对手改打 5-4-1 铁桶阵，模拟胜率怎么变？',
     },
     {
-      icon: Database,
-      accent: 'text-amber-400 bg-amber-500/15 border-amber-400/30',
-      title: '3100+ 球探卡库智搜',
-      desc: '筛选英超速度 >87 且本月涨分的边锋球星',
-      prompt: '帮我找英超速度 > 87 且本月总评上涨的边锋球员',
+      icon: Star,
+      accent: 'text-rose-400 bg-rose-500/15 border-rose-400/30',
+      title: '我的主队周末情报官',
+      desc: '汇总关注豪门待赛预测、伤停预警与一键入单',
+      prompt: '生成我的关注主队本轮周末专属战报与伤停预警',
     },
   ];
 
   const compactFollowUps = [
-    { label: '🏆 本轮稳胆', prompt: '本轮最稳的胆码和精选2串1有哪些？' },
-    { label: '🚨 冷门暗雷', prompt: '帮我扫描本轮有哪些强队冷门暗雷与经验纠偏场次？' },
+    { label: '🏆 欧冠推演', prompt: '帮我分析近期欧冠焦点对阵与两回合晋级概率' },
+    { label: '🎲 万次争冠仿真', prompt: '用万次蒙特卡洛模拟英超夺冠与前四概率' },
     {
-      label: '📡 68′滚球试算',
-      prompt: fm
-        ? `模拟 ${fm.homeNameZh} vs ${fm.awayNameZh} 68分钟 1-1 滚球胜率与下一球概率`
-        : '模拟皇马 68分钟 1-1 且客队少一人时的滚球胜率与下一球归属',
+      label: '📈 策略回测+入单',
+      prompt: '回测置信度65%以上单选+1/4凯利策略的历史ROI与本轮待赛',
     },
-    { label: '📊 准确率审计', prompt: '审计本赛季 AI 复盘总账本准确率与四大核心错因' },
+    {
+      label: '♟️ 追问改打5-4-1',
+      prompt: '那如果这场客队改打 5-4-1 铁桶阵，胜率会怎么变化？',
+    },
   ];
 
   const handleActionClick = (act: AgentActionLink) => {
+    if (act.type === 'import_slip') {
+      if (onImportSimSelections) {
+        onImportSimSelections(buildSimSelectionsFromPicks(act.selections));
+        setSlipToast(`已将 ${act.selections.length} 场推荐导入 3/1/0 模拟选号单！`);
+        window.setTimeout(() => setSlipToast(null), 3200);
+      }
+      return;
+    }
     if (act.type === 'open_match') {
       onOpenMatch(act.targetId);
     } else if (act.type === 'open_card') {
@@ -602,7 +952,7 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
         className="relative w-full max-w-[540px] sm:max-w-[560px] h-full flex flex-col bg-[#0a101d] border-l border-slate-700/85 shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Top Command Header (Matches MatchAnalysisModal & Light/Dark Theme Tokens) */}
+        {/* Top Command Header (Preserves Approved Right-Drawer Layout & Dual-Theme Palette) */}
         <div className="bg-gradient-to-r from-slate-950 via-[#10192e] to-slate-950 border-b border-slate-800 px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-300 via-amber-400 to-amber-600 flex items-center justify-center shadow-[0_4px_16px_rgba(245,158,11,0.3)] shrink-0">
@@ -615,11 +965,13 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
                 </span>
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-[10px] font-extrabold">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  {isLlmActive ? `${PROVIDER_PRESETS[llmCfg.provider].label} 增强` : '七维实盘引擎 · 零延迟'}
+                  {isLlmActive
+                    ? `${PROVIDER_PRESETS[llmCfg.provider].label} 增强`
+                    : '十一维引擎 · 多轮记忆'}
                 </span>
               </div>
               <p className="text-[11px] text-slate-400 truncate">
-                五维战术拆解 · 独立滚球态势 · What-If 变阵沙盘（赛前锁定预测只读保护）
+                欧冠/五大联赛 · 万次蒙特卡洛 · 量化回测 · 滚球沙盘（赛前快照只读保护）
               </p>
             </div>
           </div>
@@ -642,9 +994,12 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
             {messages.length > 0 && (
               <button
                 type="button"
-                onClick={() => setMessages([])}
+                onClick={() => {
+                  setMessages([]);
+                  setAgentMemory({});
+                }}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-300 cursor-pointer"
-                title="返回指挥舱首页"
+                title="清空对话与上下文记忆"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">重置</span>
@@ -661,7 +1016,7 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
           </div>
         </div>
 
-        {/* Clean Collapsible Engine Selector (Hides API inputs unless LLM mode is enabled!) */}
+        {/* Clean Collapsible Engine Selector */}
         {showSettings && (
           <div className="px-4 sm:px-5 py-3.5 bg-slate-950 border-b border-slate-800 space-y-3 text-xs shrink-0">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -675,11 +1030,11 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
                 }`}
               >
                 <div className="flex items-center justify-between font-extrabold text-xs">
-                  <span className="text-amber-300">⚡ 本地七维实盘引擎（推荐）</span>
+                  <span className="text-amber-300">⚡ 本地十一维实盘引擎（推荐）</span>
                   {!llmCfg.enabled && <CheckCircle2 className="w-4 h-4 text-amber-400" />}
                 </div>
                 <p className="text-[11px] text-slate-400 mt-1">
-                  免配置 API Key，毫秒级直连本地赛事库、角色卡与复盘账本生成可视化战术卡片。
+                  免配置 API Key，毫秒级调用蒙特卡洛、量化回测、欧战库与滚球沙盘。
                 </p>
               </button>
 
@@ -693,11 +1048,11 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
                 }`}
               >
                 <div className="flex items-center justify-between font-extrabold text-xs">
-                  <span className="text-sky-300">✨ 外部大模型深度润色 (BYOK)</span>
+                  <span className="text-sky-300">✨ 外部大模型多轮润色 (BYOK)</span>
                   {llmCfg.enabled && <CheckCircle2 className="w-4 h-4 text-sky-400" />}
                 </div>
                 <p className="text-[11px] text-slate-400 mt-1">
-                  先由本地工具提取精确数据防幻觉，再调用 DeepSeek / 火山方舟 / Gemini 深度推理。
+                  先由本地工具提取精确数据防幻觉，再带多轮上下文调用 DeepSeek / Ark / Gemini。
                 </p>
               </button>
             </div>
@@ -711,7 +1066,11 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
                     onChange={(e) => {
                       const p = e.target.value as AgentLlmConfig['provider'];
                       const preset = PROVIDER_PRESETS[p];
-                      updateConfig({ provider: p, baseUrl: preset.baseUrl, model: preset.model });
+                      updateConfig({
+                        provider: p,
+                        baseUrl: preset.baseUrl,
+                        model: preset.model,
+                      });
                     }}
                     className="w-full mt-1 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-200 text-xs"
                   >
@@ -724,7 +1083,9 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
                 </div>
 
                 <div>
-                  <label className="text-[10px] font-bold text-slate-400">模型 / 接入点 ID</label>
+                  <label className="text-[10px] font-bold text-slate-400">
+                    模型 / 接入点 ID
+                  </label>
                   <input
                     type="text"
                     value={llmCfg.model}
@@ -750,7 +1111,11 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
                       onClick={() => setShowApiKey((v) => !v)}
                       className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 cursor-pointer"
                     >
-                      {showApiKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      {showApiKey ? (
+                        <EyeOff className="w-3.5 h-3.5" />
+                      ) : (
+                        <Eye className="w-3.5 h-3.5" />
+                      )}
                     </button>
                   </div>
                 </div>
@@ -759,11 +1124,37 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
           </div>
         )}
 
-        {/* Active Match Context Strip (when invoked from a specific match) */}
+        {/* Slip Import Confirmation Toast */}
+        {slipToast && (
+          <div className="px-4 sm:px-5 py-2 bg-emerald-950/70 border-b border-emerald-500/40 flex items-center justify-between gap-2 text-xs font-bold text-emerald-300 shrink-0">
+            <span className="inline-flex items-center gap-1.5">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              {slipToast}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                onSwitchTab('simulator');
+                onClose();
+              }}
+              className="text-[11px] underline cursor-pointer"
+            >
+              前往选号单 →
+            </button>
+          </div>
+        )}
+
+        {/* Active Match Context Strip */}
         {fm && (
           <div className="px-4 sm:px-5 py-2 bg-slate-950/90 border-b border-slate-800 flex items-center justify-between gap-2 text-xs shrink-0">
             <div className="flex items-center gap-2 min-w-0">
-              {fm.homeLogo && <img src={fm.homeLogo} alt="" className="w-4 h-4 object-contain shrink-0" />}
+              {fm.homeLogo && (
+                <img
+                  src={fm.homeLogo}
+                  alt=""
+                  className="w-4 h-4 object-contain shrink-0"
+                />
+              )}
               <span className="font-bold text-slate-200 truncate">
                 当前挂载焦点战：{fm.issueCode} {fm.homeNameZh} vs {fm.awayNameZh}
               </span>
@@ -784,27 +1175,28 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
         {/* Main Workspace Body */}
         <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
           {messages.length === 0 ? (
-            /* Clean Zero-State Command Dashboard (No ugly wall of bullets or scrollbars!) */
             <div className="space-y-4">
               {/* Live Data Telemetry Ribbon */}
               <div className="grid grid-cols-2 gap-2.5">
                 {[
                   {
                     icon: Activity,
-                    label: '五维校准待赛',
-                    value: `${hub?.upcomingCount ?? 0} 场`,
+                    label: '五大联赛+欧战收录',
+                    value: `${(hub?.totalMatches ?? 0) + euroCount} 场`,
                     tone: 'text-amber-300',
                   },
                   {
                     icon: BarChart3,
                     label: '复盘校准错率',
-                    value: `${ledger?.walkForwardValidation?.calibratedErrorRatePct ?? 30.6}%`,
+                    value: `${
+                      ledger?.walkForwardValidation?.calibratedErrorRatePct ?? 30.6
+                    }%`,
                     tone: 'text-emerald-300',
                   },
                   {
-                    icon: Database,
-                    label: '动态球探卡库',
-                    value: `${dataContext.cards.length.toLocaleString()} 卡`,
+                    icon: Globe2,
+                    label: '欧冠/欧联瑞士轮',
+                    value: `${euroCount > 0 ? '3大杯赛在线' : '加载中'}`,
                     tone: 'text-sky-300',
                   },
                   {
@@ -822,20 +1214,24 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
                     >
                       <Icon className={`w-4 h-4 shrink-0 ${st.tone}`} />
                       <div className="min-w-0">
-                        <div className="text-[10px] text-slate-400 truncate">{st.label}</div>
-                        <div className={`font-fut text-sm font-bold ${st.tone}`}>{st.value}</div>
+                        <div className="text-[10px] text-slate-400 truncate">
+                          {st.label}
+                        </div>
+                        <div className={`font-fut text-sm font-bold ${st.tone}`}>
+                          {st.value}
+                        </div>
                       </div>
                     </div>
                   );
                 })}
               </div>
 
-              {/* 2x3 Visual Mission Cards Grid */}
+              {/* 2x4 Visual Mission Cards Grid */}
               <div>
                 <div className="flex items-center justify-between mb-2.5">
                   <span className="text-xs font-extrabold text-slate-200 flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                    选择战术推演指令（或直接在下方输入任意球队/比分/阵容问题）
+                    十一维量化推演指挥舱（支持多轮连续追问与一键导入选号单）
                   </span>
                 </div>
 
@@ -847,10 +1243,10 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
                         key={mc.title}
                         type="button"
                         onClick={() => void handleSend(mc.prompt)}
-                        className="group text-left rounded-xl bg-slate-900/90 hover:bg-slate-900 border border-slate-800 hover:border-amber-400/55 p-3.5 flex items-start gap-3 cursor-pointer transition-all"
+                        className="group text-left rounded-xl bg-slate-900/90 hover:bg-slate-900 border border-slate-800 hover:border-amber-400/55 p-3 flex items-start gap-3 cursor-pointer transition-all"
                       >
                         <div
-                          className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${mc.accent}`}
+                          className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 ${mc.accent}`}
                         >
                           <Icon className="w-4 h-4" />
                         </div>
@@ -877,7 +1273,9 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
               {messages.map((msg) => (
                 <div
                   key={msg.id}
-                  className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
+                  className={`flex flex-col ${
+                    msg.role === 'user' ? 'items-end' : 'items-start'
+                  }`}
                 >
                   {msg.role === 'user' ? (
                     <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-amber-400/15 border border-amber-400/40 px-4 py-2.5 text-xs font-bold text-slate-100 shadow-sm">
@@ -902,35 +1300,50 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
                             </span>
                           ))}
                         </div>
-                        <span className="text-[10px] font-mono text-slate-500">{msg.timestamp}</span>
+                        <span className="text-[10px] font-mono text-slate-500">
+                          {msg.timestamp}
+                        </span>
                       </div>
 
-                      {/* Rich Structured Visual Widget (Match Cards / In-Play Gauge / Scout Cards / KPIs) */}
+                      {/* Rich Structured Visual Widget */}
                       {msg.visualWidget && (
                         <AgentVisualRenderer
                           widget={msg.visualWidget}
+                          simSelections={simSelections}
+                          onQuickAddPick={handleQuickAddPick}
                           onOpenMatch={onOpenMatch}
                           onOpenCard={onOpenCard}
+                          onSwitchTab={(t) => {
+                            onSwitchTab(t);
+                            onClose();
+                          }}
                         />
                       )}
 
                       {/* Concise Analytical Readout */}
                       {msg.content && <FormattedAgentMarkdown text={msg.content} />}
 
-                      {/* Clean Action Links */}
+                      {/* Action Links (including 1-click import_slip) */}
                       {msg.actions && msg.actions.length > 0 && (
                         <div className="flex flex-wrap gap-2 pt-1">
-                          {msg.actions.map((act, idx) => (
-                            <button
-                              key={idx}
-                              type="button"
-                              onClick={() => handleActionClick(act)}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-amber-400/40 text-amber-300 text-[11px] font-extrabold cursor-pointer transition-colors"
-                            >
-                              <span>{act.label}</span>
-                              <ArrowUpRight className="w-3.5 h-3.5" />
-                            </button>
-                          ))}
+                          {msg.actions.map((act, idx) => {
+                            const isImport = act.type === 'import_slip';
+                            return (
+                              <button
+                                key={idx}
+                                type="button"
+                                onClick={() => handleActionClick(act)}
+                                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-extrabold cursor-pointer transition-colors ${
+                                  isImport
+                                    ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 shadow'
+                                    : 'bg-slate-950 hover:bg-slate-800 border border-amber-400/40 text-amber-300'
+                                }`}
+                              >
+                                <span>{act.label}</span>
+                                {!isImport && <ArrowUpRight className="w-3.5 h-3.5" />}
+                              </button>
+                            );
+                          })}
                         </div>
                       )}
                     </div>
@@ -941,14 +1354,14 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
               {busy && (
                 <div className="inline-flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-slate-900 border border-slate-800 text-xs font-semibold text-sky-300">
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  正在调取实盘数据库执行战术推演…
+                  正在调取实盘数据库执行量化推演…
                 </div>
               )}
             </div>
           )}
         </div>
 
-        {/* Clean Unified Bottom Input Bar (Zero Ugly Horizontal Scrollbar!) */}
+        {/* Clean Unified Bottom Input Bar */}
         <div className="px-4 sm:px-5 py-3.5 bg-slate-950/95 border-t border-slate-800 space-y-2.5 shrink-0">
           {messages.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
@@ -977,7 +1390,7 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="输入任意对阵、滚球场景（如：巴萨 70分钟 1-1）或变阵试算（如：皇马改打 4-3-3）..."
+              placeholder="问欧冠晋级、蒙特卡洛夺冠率、策略回测，或直接追问「那客队改打5-4-1呢」..."
               className="flex-1 bg-transparent px-1.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
             />
             <button

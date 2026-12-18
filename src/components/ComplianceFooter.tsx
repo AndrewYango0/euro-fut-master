@@ -27,14 +27,14 @@ export const ComplianceFooter: React.FC<ComplianceFooterProps> = ({ onNavigateTa
               <button type="button" onClick={() => onNavigateTab('matches')} className="hover:text-amber-300 cursor-pointer">
                 即时比分门户
               </button>
+              <button type="button" onClick={() => onNavigateTab('euro')} className="hover:text-amber-300 cursor-pointer">
+                欧冠/欧战跨联赛专区
+              </button>
               <button type="button" onClick={() => onNavigateTab('review')} className="hover:text-amber-300 cursor-pointer">
                 AI 赛后比对与经验库
               </button>
               <button type="button" onClick={() => onNavigateTab('simulator')} className="hover:text-amber-300 cursor-pointer">
-                AI 智能大数据锦囊
-              </button>
-              <button type="button" onClick={() => onNavigateTab('simulator')} className="hover:text-amber-300 cursor-pointer">
-                3/1/0 模拟过关计算器
+                量化回测与 3/1/0 计算器
               </button>
               <button type="button" onClick={() => onNavigateTab('logs')} className="hover:text-amber-300 cursor-pointer">
                 系统运行日志中心
@@ -47,6 +47,9 @@ export const ComplianceFooter: React.FC<ComplianceFooterProps> = ({ onNavigateTa
             <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-slate-400">
               <button type="button" onClick={() => onNavigateTab('leagues')} className="hover:text-amber-300 cursor-pointer">
                 总/主/客积分榜
+              </button>
+              <button type="button" onClick={() => onNavigateTab('leagues')} className="hover:text-amber-300 cursor-pointer">
+                万次蒙特卡洛结局仿真
               </button>
               <button type="button" onClick={() => onNavigateTab('leagues')} className="hover:text-amber-300 cursor-pointer">
                 让球盘路与大小球榜

@@ -4,8 +4,10 @@ import {
   BarChart3,
   Calendar,
   Compass,
+  Dices,
   Flame,
   Heart,
+  RefreshCw,
   Shield,
   TrendingUp,
   Trophy,
@@ -24,6 +26,7 @@ import {
   PlayerBoardType,
   StandingsScope,
 } from '../utils/userPreferences';
+import { runLeagueMonteCarloSimulation } from '../utils/monteCarloEngine';
 
 interface LeagueDatabaseViewProps {
   hub: MatchHubDataset;
@@ -72,6 +75,15 @@ export const LeagueDatabaseView: React.FC<LeagueDatabaseViewProps> = ({
   const [selectedRound, setSelectedRound] = useState<number | 'all'>('all');
   const [teamAFilter, setTeamAFilter] = useState<string>('all');
   const [teamBFilter, setTeamBFilter] = useState<string>('all');
+  const [mcSeed, setMcSeed] = useState<number>(20261218);
+
+  const mcReport = useMemo(
+    () =>
+      subTab === 'monteCarlo'
+        ? runLeagueMonteCarloSimulation(hub, selectedLeague, 10_000, mcSeed)
+        : null,
+    [hub, selectedLeague, subTab, mcSeed]
+  );
 
   useEffect(() => {
     setSelectedRound('all');
@@ -149,10 +161,11 @@ export const LeagueDatabaseView: React.FC<LeagueDatabaseViewProps> = ({
             ))}
           </div>
 
-          {/* 4 Sub-View Tabs */}
+          {/* 5 Sub-View Tabs */}
           <div className="flex flex-wrap items-center gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800">
             {[
               { id: 'standings', label: '赛程积分榜', icon: Trophy },
+              { id: 'monteCarlo', label: '万次结局仿真', icon: Dices },
               { id: 'fixtures', label: '分轮次与对阵查询', icon: Calendar },
               { id: 'players', label: '球员赛季榜', icon: Award },
               { id: 'deepStats', label: '盘路与联赛大数据', icon: BarChart3 },
@@ -860,6 +873,232 @@ export const LeagueDatabaseView: React.FC<LeagueDatabaseViewProps> = ({
                   </tbody>
                 </table>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SUB-TAB: 10,000-Iteration Season Monte Carlo Simulation */}
+      {subTab === 'monteCarlo' && mcReport && (
+        <div className="space-y-4">
+          {/* Header & Cutoff KPI Cards */}
+          <div className="rounded-2xl bg-slate-900/85 border border-slate-800 p-4 sm:p-5 space-y-4 shadow-xl">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm sm:text-base font-extrabold text-white flex items-center gap-2">
+                  <Dices className="w-4 h-4 text-amber-400" />
+                  {mcReport.leagueName} 全赛季 {mcReport.totalSeasonRounds} 轮结局蒙特卡洛仿真（
+                  {mcReport.iterations.toLocaleString()} 次采样）
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  基于当前真实积分净胜球 + 剩余 {mcReport.remainingFixturesSimulated} 场双循环赛程的五维校准胜率与泊松进球模型推演（耗时{' '}
+                  {mcReport.durationMs}ms）
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMcSeed((s) => s + 9973)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold cursor-pointer transition-colors shrink-0"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                重新随机采样 10,000 次
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {/* Title Race */}
+              <div className="rounded-xl bg-slate-950/85 border border-amber-400/30 p-3.5 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-extrabold text-amber-300">🏆 争冠概率 Top 3</span>
+                  <span className="text-[11px] text-slate-400 font-mono">
+                    预期夺冠线 {mcReport.projectedTitleCutoffPts} 分
+                  </span>
+                </div>
+                {mcReport.clubs.slice(0, 3).map((c) => (
+                  <div key={c.clubId} className="flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-2 min-w-0">
+                      {c.logo && <img src={c.logo} alt="" className="w-4 h-4 object-contain" />}
+                      <span className="font-bold text-slate-100 truncate">{c.nameZh}</span>
+                    </div>
+                    <span className="font-fut text-sm font-bold text-amber-300">
+                      {c.titleProbPct}%
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              {/* UCL Race */}
+              <div className="rounded-xl bg-slate-950/85 border border-emerald-400/30 p-3.5 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-extrabold text-emerald-300">⚡ 争四欧冠席位焦点</span>
+                  <span className="text-[11px] text-slate-400 font-mono">
+                    预期前四线 {mcReport.projectedUclCutoffPts} 分
+                  </span>
+                </div>
+                {mcReport.clubs.slice(2, 5).map((c) => (
+                  <div key={c.clubId} className="flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-2 min-w-0">
+                      {c.logo && <img src={c.logo} alt="" className="w-4 h-4 object-contain" />}
+                      <span className="font-bold text-slate-100 truncate">{c.nameZh}</span>
+                    </div>
+                    <span className="font-fut text-sm font-bold text-emerald-300">
+                      {c.uclProbPct}%
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              {/* Relegation Danger */}
+              <div className="rounded-xl bg-slate-950/85 border border-rose-400/30 p-3.5 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-extrabold text-rose-300">🚨 降级高危雷达 Top 3</span>
+                  <span className="text-[11px] text-slate-400 font-mono">
+                    预期保级安全线 {mcReport.projectedSurvivalCutoffPts} 分
+                  </span>
+                </div>
+                {[...mcReport.clubs]
+                  .sort((a, b) => b.relegationProbPct - a.relegationProbPct)
+                  .slice(0, 3)
+                  .map((c) => (
+                    <div key={c.clubId} className="flex items-center justify-between text-xs">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {c.logo && <img src={c.logo} alt="" className="w-4 h-4 object-contain" />}
+                        <span className="font-bold text-slate-100 truncate">{c.nameZh}</span>
+                      </div>
+                      <span className="font-fut text-sm font-bold text-rose-300">
+                        {c.relegationProbPct}%
+                      </span>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Full Monte Carlo Projection Table */}
+          <div className="rounded-2xl bg-slate-900/85 border border-slate-800 overflow-hidden shadow-xl">
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-center">
+                <thead>
+                  <tr className="text-[11px] text-slate-400 border-b border-slate-800 bg-slate-950/80">
+                    <th className="py-3 px-2">预期终排</th>
+                    <th className="py-3 px-3 text-left">俱乐部</th>
+                    <th className="py-3 px-2">现排 / 现分</th>
+                    <th className="py-3 px-2">预期最终积分</th>
+                    <th className="py-3 px-2">80%置信区间</th>
+                    <th className="py-3 px-3">夺冠概率</th>
+                    <th className="py-3 px-3">前四欧冠率</th>
+                    <th className="py-3 px-2">前六欧战率</th>
+                    <th className="py-3 px-3">降级风险率</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/60">
+                  {mcReport.clubs.map((row, idx) => {
+                    const rankPos = idx + 1;
+                    const rankShift = row.currentRank - rankPos;
+                    return (
+                      <tr
+                        key={row.clubId}
+                        onClick={() => onJumpToClub(row.clubId)}
+                        className="hover:bg-slate-800/45 cursor-pointer transition-colors"
+                      >
+                        <td className="py-2.5 px-2 font-fut text-sm font-bold">
+                          <span
+                            className={
+                              rankPos === 1
+                                ? 'text-amber-300'
+                                : rankPos <= 4
+                                ? 'text-emerald-300'
+                                : rankPos > mcReport.clubs.length - 3
+                                ? 'text-rose-300'
+                                : 'text-slate-300'
+                            }
+                          >
+                            #{rankPos}
+                          </span>
+                          {rankShift !== 0 && (
+                            <span
+                              className={`ml-1 text-[10px] font-mono ${
+                                rankShift > 0 ? 'text-emerald-400' : 'text-rose-400'
+                              }`}
+                            >
+                              {rankShift > 0 ? `↑${rankShift}` : `↓${Math.abs(rankShift)}`}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-left">
+                          <div className="flex items-center gap-2">
+                            {row.logo && (
+                              <img src={row.logo} alt="" className="w-5 h-5 object-contain shrink-0" />
+                            )}
+                            <span className="font-extrabold text-white">{row.nameZh}</span>
+                            <span className="text-[10px] text-slate-500 font-mono">
+                              OVR {row.avgSquadOvr}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-2 font-mono text-slate-400">
+                          第{row.currentRank} ({row.currentPoints}分)
+                        </td>
+                        <td className="py-2.5 px-2">
+                          <span className="font-fut text-sm font-bold text-amber-300">
+                            {row.expectedPoints}
+                          </span>
+                          <span className="text-[10px] text-slate-500 font-mono ml-1">
+                            (+{row.expectedPointsGain})
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-2 font-mono text-[11px] text-slate-300">
+                          [{row.p10Points} ~ {row.p90Points} 分]
+                        </td>
+                        <td className="py-2.5 px-3 min-w-[105px]">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <span className="font-mono font-bold text-amber-300">
+                              {row.titleProbPct}%
+                            </span>
+                            <div className="w-12 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                              <div
+                                style={{ width: `${Math.min(100, row.titleProbPct)}%` }}
+                                className="h-full bg-amber-400"
+                              />
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 min-w-[105px]">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <span className="font-mono font-bold text-emerald-300">
+                              {row.uclProbPct}%
+                            </span>
+                            <div className="w-12 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                              <div
+                                style={{ width: `${Math.min(100, row.uclProbPct)}%` }}
+                                className="h-full bg-emerald-400"
+                              />
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-2 font-mono text-sky-300">{row.euroProbPct}%</td>
+                        <td className="py-2.5 px-3 min-w-[105px]">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <span
+                              className={`font-mono font-bold ${
+                                row.relegationProbPct >= 25 ? 'text-rose-300' : 'text-slate-400'
+                              }`}
+                            >
+                              {row.relegationProbPct}%
+                            </span>
+                            <div className="w-12 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                              <div
+                                style={{ width: `${Math.min(100, row.relegationProbPct)}%` }}
+                                className="h-full bg-rose-400"
+                              />
+                            </div>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           </div>
         </div>

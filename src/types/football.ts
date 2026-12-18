@@ -234,6 +234,7 @@ export interface DatasetIndex {
   teamFormationsGeneratedAt?: string | null;
   historicalLineupsGeneratedAt?: string | null;
   systemLogsGeneratedAt?: string | null;
+  euroCupsGeneratedAt?: string | null;
   availableMonths: {
     month: string;
     label: string;
@@ -1366,4 +1367,114 @@ export interface SystemLogsDataset {
   maxEntries: number;
   pipelineRuns: PipelineRunSummary[];
   entries: SystemLogEntry[];
+}
+
+/* ============================================================================
+ * UEFA European Competitions (UCL / UEL / UECL) Dataset Types
+ * ========================================================================== */
+
+export type EuroCompetitionId = 'uefa.champions' | 'uefa.europa' | 'uefa.europa.conf';
+
+export interface EuroTeamProfile {
+  espnTeamId: string;
+  top5ClubId: string | null;
+  isTop5: boolean;
+  nameEn: string;
+  nameZh: string;
+  leagueTag: string;
+  logo: string;
+  ovr: number;
+  att: number;
+  mid: number;
+  def: number;
+  formation: string;
+  coachName: string;
+}
+
+export interface EuroMatchPrediction {
+  homeXg: number;
+  awayXg: number;
+  homeWinProb: number;
+  drawProb: number;
+  awayWinProb: number;
+  over25Prob: number;
+  bttsProb: number;
+  pickCode: string;
+  pickLabel: string;
+  confidence: number;
+  isBanker: boolean;
+  tieAdvanceProb: [number, number];
+  topScores: ExactScoreProb[];
+  insight: string;
+  predictedAt?: string | null;
+  locked?: boolean;
+}
+
+export interface EuroCupMatch {
+  id: string;
+  espnEventId: string;
+  competitionId: EuroCompetitionId;
+  competitionName: string;
+  competitionShort: string;
+  kickoffUtc: string;
+  dateBj: string;
+  timeBj: string;
+  venue: string;
+  status: MatchStatus;
+  statusLabel: string;
+  hasTop5Club: boolean;
+  bothTop5Clubs: boolean;
+  home: EuroTeamProfile;
+  away: EuroTeamProfile;
+  homeScore: number | null;
+  awayScore: number | null;
+  euroOdds: [number, number, number];
+  oddsSource: string;
+  prediction: EuroMatchPrediction;
+}
+
+export interface EuroStandingRow {
+  rank: number;
+  teamKey: string;
+  top5ClubId: string | null;
+  isTop5: boolean;
+  nameZh: string;
+  leagueTag: string;
+  logo: string;
+  ovr: number;
+  played: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  gf: number;
+  ga: number;
+  gd: number;
+  points: number;
+  recent: string[];
+  zone: string;
+  zoneTone: 'emerald' | 'sky' | 'rose';
+}
+
+export interface EuroCompetitionSummary {
+  id: EuroCompetitionId;
+  name: string;
+  fullName: string;
+  nameEn: string;
+  short: string;
+  totalMatches: number;
+  completedCount: number;
+  upcomingCount: number;
+  top5InvolvedCount: number;
+  standings: EuroStandingRow[];
+}
+
+export interface EuroCupsDataset {
+  generatedAt: string;
+  basedOnCardMonth: string;
+  totalMatches: number;
+  completedCount: number;
+  upcomingCount: number;
+  competitions: Record<EuroCompetitionId, EuroCompetitionSummary>;
+  matches: EuroCupMatch[];
+  prematchSnapshots?: Record<string, unknown>;
 }

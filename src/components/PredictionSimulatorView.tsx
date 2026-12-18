@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  AiReviewLedgerDataset,
   LeagueId,
   MatchHubDataset,
   MatchItem,
@@ -27,10 +28,16 @@ import {
   evaluateSavedSlip,
   getMatchEuroOddsMap,
 } from '../utils/parlayCalculator';
+import {
+  computePickOddsAndProb,
+  evaluateKellyAndEv,
+} from '../utils/quantBacktestEngine';
 import { SimSettingsPrefs, SimSubTab } from '../utils/userPreferences';
+import { QuantBacktestPanel } from './QuantBacktestPanel';
 
 interface PredictionSimulatorViewProps {
   hub: MatchHubDataset;
+  reviewLedger?: AiReviewLedgerDataset | null;
   simSettings: SimSettingsPrefs;
   onUpdateSimSettings: (patch: Partial<SimSettingsPrefs>) => void;
   simSelections: Record<string, SimMatchSelection>;
@@ -46,6 +53,7 @@ interface PredictionSimulatorViewProps {
 
 export const PredictionSimulatorView: React.FC<PredictionSimulatorViewProps> = ({
   hub,
+  reviewLedger = null,
   simSettings,
   onUpdateSimSettings,
   simSelections,
@@ -239,6 +247,7 @@ export const PredictionSimulatorView: React.FC<PredictionSimulatorViewProps> = (
               label: `3/1/0 模拟选号 & 过关计算器 (${activeSelectionList.length})`,
               icon: Calculator,
             },
+            { id: 'backtest', label: '量化回测实验室 & 凯利风控', icon: TrendingUp },
             { id: 'calendar', label: '足彩赛事日历', icon: CalendarIcon },
           ].map((t) => {
             const Icon = t.icon;
@@ -666,6 +675,69 @@ export const PredictionSimulatorView: React.FC<PredictionSimulatorViewProps> = (
                             );
                           })}
                         </div>
+
+                        {/* Single-leg EV% & 1/4 Kelly Sizing Badge */}
+                        {(() => {
+                          const p = item.match.prediction;
+                          const probs: [number, number, number] = [
+                            p.homeWinProb,
+                            p.drawProb,
+                            p.awayWinProb,
+                          ];
+                          let effOdds = 1;
+                          let aiProb = 100;
+                          if (item.outcomes.length === 3) {
+                            const inv =
+                              1 / Math.max(1.04, item.oddsMap['3']) +
+                              1 / Math.max(1.04, item.oddsMap['1']) +
+                              1 / Math.max(1.04, item.oddsMap['0']);
+                            effOdds = Number((1 / inv).toFixed(2));
+                            aiProb = 99.9;
+                          } else {
+                            const code =
+                              item.outcomes.length === 2
+                                ? item.outcomes.includes('3') && item.outcomes.includes('1')
+                                  ? '3/1'
+                                  : item.outcomes.includes('1') && item.outcomes.includes('0')
+                                  ? '1/0'
+                                  : '3/0'
+                                : item.outcomes[0] || '3';
+                            if (code === '3/0') {
+                              const oH = Math.max(1.04, item.oddsMap['3']);
+                              const oA = Math.max(1.04, item.oddsMap['0']);
+                              effOdds = Number(((oH * oA) / (oH + oA)).toFixed(2));
+                              aiProb = Number(Math.min(97, p.homeWinProb + p.awayWinProb).toFixed(1));
+                            } else {
+                              const res = computePickOddsAndProb(
+                                code,
+                                item.match.odds.euro.close,
+                                probs
+                              );
+                              effOdds = res.effectiveOdds;
+                              aiProb = res.aiProbPct;
+                            }
+                          }
+                          const kelly = evaluateKellyAndEv(aiProb, effOdds);
+                          const toneCls =
+                            kelly.tone === 'emerald'
+                              ? 'bg-emerald-500/15 text-emerald-300 border-emerald-400/30'
+                              : kelly.tone === 'amber'
+                              ? 'bg-amber-400/15 text-amber-300 border-amber-400/30'
+                              : kelly.tone === 'rose'
+                              ? 'bg-rose-500/15 text-rose-300 border-rose-400/30'
+                              : 'bg-slate-900 text-slate-400 border-slate-800';
+                          return (
+                            <div className="flex items-center justify-between text-[10px] pt-0.5">
+                              <span className={`px-1.5 py-0.5 rounded border font-bold ${toneCls}`}>
+                                {kelly.ratingLabel} · EV {kelly.evPct >= 0 ? '+' : ''}
+                                {kelly.evPct}%
+                              </span>
+                              <span className="font-mono text-slate-400">
+                                1/4凯利建议: <strong className="text-sky-300">{kelly.quarterKellyBankrollPct}%</strong>
+                              </span>
+                            </div>
+                          );
+                        })()}
                       </div>
                     ))}
                   </div>
@@ -832,6 +904,18 @@ export const PredictionSimulatorView: React.FC<PredictionSimulatorViewProps> = (
             </div>
           </div>
         </div>
+      )}
+
+      {/* SUB-TAB D: Quantitative Strategy Backtest Lab & Kelly Risk */}
+      {subTab === 'backtest' && (
+        <QuantBacktestPanel
+          hub={hub}
+          reviewLedger={reviewLedger}
+          simSelections={simSelections}
+          onImportSelections={onImportSelections}
+          onSwitchToSlip={() => setSubTab('slip')}
+          onSelectMatch={onSelectMatch}
+        />
       )}
 
       {/* SUB-TAB C: Football Fixture Calendar (对标 500.com 足彩日历) */}
