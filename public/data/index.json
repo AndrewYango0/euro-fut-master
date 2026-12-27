@@ -1,6 +1,6 @@
 {
   "latestMonth": "2026-12",
-  "matchHubGeneratedAt": "2026-12-26T18:11:13.593540+00:00",
+  "matchHubGeneratedAt": "2026-12-27T05:44:00.865696+00:00",
   "availableMonths": [
     {
       "month": "2026-12",
@@ -54,9 +54,9 @@
       "weeklyIntel": null
     }
   ],
-  "aiReviewGeneratedAt": "2026-12-26T18:11:13.593540+00:00",
-  "teamFormationsGeneratedAt": "2026-12-26T18:11:15.967588+00:00",
-  "historicalLineupsGeneratedAt": "2026-12-26T18:11:15.967588+00:00",
-  "systemLogsGeneratedAt": "2026-12-26T18:11:16.166767+00:00",
-  "euroCupsGeneratedAt": "2026-12-26T18:11:16.334810+00:00"
+  "aiReviewGeneratedAt": "2026-12-27T05:44:00.865696+00:00",
+  "teamFormationsGeneratedAt": "2026-12-27T05:44:03.005093+00:00",
+  "historicalLineupsGeneratedAt": "2026-12-27T05:44:03.005093+00:00",
+  "systemLogsGeneratedAt": "2026-12-27T05:44:03.189694+00:00",
+  "euroCupsGeneratedAt": "2026-12-27T05:44:03.349883+00:00"
 }
