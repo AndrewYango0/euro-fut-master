@@ -1,23 +1,23 @@
 {
   "latestMonth": "2026-12",
-  "matchHubGeneratedAt": "2026-12-29T07:05:03.129259+00:00",
+  "matchHubGeneratedAt": "2026-12-29T07:39:17.243944+00:00",
   "availableMonths": [
     {
       "month": "2026-12",
       "label": "2026年12月刊",
-      "totalCards": 3157,
+      "totalCards": 3158,
       "potmCount": 10,
-      "totwCount": 100,
-      "generatedAt": "2026-12-26T06:37:48.901792+00:00",
+      "totwCount": 99,
+      "generatedAt": "2026-12-29T07:39:12.694893+00:00",
       "weeklyIntel": {
-        "syncedAt": "2026-12-26T06:37:41.198270+00:00",
-        "weekLabel": "2026年第52周 (12.26 更新)",
+        "syncedAt": "2026-12-29T07:39:06.926361+00:00",
+        "weekLabel": "2026年第53周 (12.29 更新)",
         "totalInjured": 255,
-        "totalDoubtful": 79,
-        "totalSuspended": 28,
-        "totalYellowWarning": 118,
-        "conflictClubsCount": 11,
-        "conflictItemsCount": 20,
+        "totalDoubtful": 85,
+        "totalSuspended": 26,
+        "totalYellowWarning": 116,
+        "conflictClubsCount": 14,
+        "conflictItemsCount": 21,
         "sources": [
           "Transfermarkt 五大联赛实时伤病库",
           "ESPN 赛季全量红黄牌与停赛规则引擎",
@@ -54,9 +54,9 @@
       "weeklyIntel": null
     }
   ],
-  "aiReviewGeneratedAt": "2026-12-29T07:05:03.129259+00:00",
-  "teamFormationsGeneratedAt": "2026-12-29T07:05:05.346427+00:00",
-  "historicalLineupsGeneratedAt": "2026-12-29T07:05:05.346427+00:00",
-  "systemLogsGeneratedAt": "2026-12-29T07:05:05.541883+00:00",
-  "euroCupsGeneratedAt": "2026-12-29T07:05:05.705750+00:00"
+  "aiReviewGeneratedAt": "2026-12-29T07:39:17.243944+00:00",
+  "teamFormationsGeneratedAt": "2026-12-29T07:39:18.701042+00:00",
+  "historicalLineupsGeneratedAt": "2026-12-29T07:39:18.701042+00:00",
+  "systemLogsGeneratedAt": "2026-12-29T07:39:18.857099+00:00",
+  "euroCupsGeneratedAt": "2026-12-29T07:39:18.979474+00:00"
 }
