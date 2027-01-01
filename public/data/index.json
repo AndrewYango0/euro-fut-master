@@ -1,23 +1,23 @@
 {
-  "latestMonth": "2026-12",
-  "matchHubGeneratedAt": "2027-01-01T06:52:37.637186+00:00",
+  "latestMonth": "2027-01",
+  "matchHubGeneratedAt": "2027-01-01T08:05:17.155215+00:00",
   "availableMonths": [
     {
-      "month": "2026-12",
-      "label": "2026年12月刊",
-      "totalCards": 3158,
+      "month": "2027-01",
+      "label": "2027年1月刊",
+      "totalCards": 3181,
       "potmCount": 10,
-      "totwCount": 99,
-      "generatedAt": "2026-12-29T07:39:12.694893+00:00",
+      "totwCount": 8,
+      "generatedAt": "2027-01-01T08:05:11.150077+00:00",
       "weeklyIntel": {
-        "syncedAt": "2026-12-29T07:39:06.926361+00:00",
-        "weekLabel": "2026年第53周 (12.29 更新)",
-        "totalInjured": 255,
+        "syncedAt": "2027-01-01T08:05:05.670147+00:00",
+        "weekLabel": "2026年第53周 (01.01 更新)",
+        "totalInjured": 258,
         "totalDoubtful": 85,
-        "totalSuspended": 26,
-        "totalYellowWarning": 116,
-        "conflictClubsCount": 14,
-        "conflictItemsCount": 21,
+        "totalSuspended": 25,
+        "totalYellowWarning": 120,
+        "conflictClubsCount": 12,
+        "conflictItemsCount": 18,
         "sources": [
           "Transfermarkt 五大联赛实时伤病库",
           "ESPN 赛季全量红黄牌与停赛规则引擎",
@@ -25,6 +25,15 @@
           "Google News / ESPN 更衣室与帅位情报雷达"
         ]
       }
+    },
+    {
+      "month": "2026-12",
+      "label": "2026年12月刊",
+      "totalCards": 3181,
+      "potmCount": 10,
+      "totwCount": 100,
+      "generatedAt": "2027-01-01T08:05:04.875633+00:00",
+      "weeklyIntel": null
     },
     {
       "month": "2026-11",
@@ -54,9 +63,9 @@
       "weeklyIntel": null
     }
   ],
-  "aiReviewGeneratedAt": "2027-01-01T06:52:37.637186+00:00",
-  "teamFormationsGeneratedAt": "2027-01-01T06:52:39.439120+00:00",
-  "historicalLineupsGeneratedAt": "2027-01-01T06:52:39.439120+00:00",
-  "systemLogsGeneratedAt": "2027-01-01T06:52:39.612532+00:00",
-  "euroCupsGeneratedAt": "2027-01-01T06:52:39.762117+00:00"
+  "aiReviewGeneratedAt": "2027-01-01T08:05:17.155215+00:00",
+  "teamFormationsGeneratedAt": "2027-01-01T08:05:18.530999+00:00",
+  "historicalLineupsGeneratedAt": "2027-01-01T08:05:18.530999+00:00",
+  "systemLogsGeneratedAt": "2027-01-01T08:05:18.701434+00:00",
+  "euroCupsGeneratedAt": "2027-01-01T08:05:18.836022+00:00"
 }
