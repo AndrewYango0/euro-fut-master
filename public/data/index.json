@@ -1,21 +1,21 @@
 {
   "latestMonth": "2027-01",
-  "matchHubGeneratedAt": "2027-01-02T06:09:59.035037+00:00",
+  "matchHubGeneratedAt": "2027-01-02T07:04:55.539755+00:00",
   "availableMonths": [
     {
       "month": "2027-01",
       "label": "2027年1月刊",
       "totalCards": 3181,
       "potmCount": 10,
-      "totwCount": 8,
-      "generatedAt": "2027-01-01T08:05:11.150077+00:00",
+      "totwCount": 11,
+      "generatedAt": "2027-01-02T07:04:43.769377+00:00",
       "weeklyIntel": {
-        "syncedAt": "2027-01-01T08:05:05.670147+00:00",
-        "weekLabel": "2026年第53周 (01.01 更新)",
+        "syncedAt": "2027-01-02T07:04:36.998261+00:00",
+        "weekLabel": "2026年第53周 (01.02 更新)",
         "totalInjured": 258,
-        "totalDoubtful": 85,
-        "totalSuspended": 25,
-        "totalYellowWarning": 120,
+        "totalDoubtful": 88,
+        "totalSuspended": 27,
+        "totalYellowWarning": 118,
         "conflictClubsCount": 12,
         "conflictItemsCount": 18,
         "sources": [
@@ -63,9 +63,9 @@
       "weeklyIntel": null
     }
   ],
-  "aiReviewGeneratedAt": "2027-01-02T06:09:59.035037+00:00",
-  "teamFormationsGeneratedAt": "2027-01-02T06:10:01.295005+00:00",
-  "historicalLineupsGeneratedAt": "2027-01-02T06:10:01.295005+00:00",
-  "systemLogsGeneratedAt": "2027-01-02T06:10:01.498775+00:00",
-  "euroCupsGeneratedAt": "2027-01-02T06:10:01.658306+00:00"
+  "aiReviewGeneratedAt": "2027-01-02T07:04:55.539755+00:00",
+  "teamFormationsGeneratedAt": "2027-01-02T07:04:56.894246+00:00",
+  "historicalLineupsGeneratedAt": "2027-01-02T07:04:56.894246+00:00",
+  "systemLogsGeneratedAt": "2027-01-02T07:04:57.037179+00:00",
+  "euroCupsGeneratedAt": "2027-01-02T07:04:57.170601+00:00"
 }
